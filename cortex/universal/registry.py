@@ -36,11 +36,15 @@ def suffix(path):
     return path.rsplit('/', 1)[-1].rsplit('.', 1)[-1].lower()
 
 
-def language(path):
+def builtin_language(path):
     name = path.rsplit('/', 1)[-1].lower()
     if name.startswith(('dockerfile.', 'containerfile.')):
         return 'dockerfile'
-    return FILES.get(name, EXTENSIONS.get(suffix(path), 'text'))
+    return FILES.get(name) or EXTENSIONS.get(suffix(path))
+
+
+def language(path):
+    return builtin_language(path) or 'text'
 
 
 def allowed(path, extra=(), unknown=False):
@@ -58,13 +62,7 @@ def allowed(path, extra=(), unknown=False):
         return False
     if SKIP.search(path.removeprefix('.github/workflows/')):
         return False
-    return (
-        unknown
-        or p.name.lower() in FILES
-        or suffix(path) in EXTENSIONS
-        or suffix(path) in extra
-        or language(path) == 'dockerfile'
-    )
+    return unknown or builtin_language(path) is not None or suffix(path) in extra
 
 
 def validate_pack(data):
@@ -86,9 +84,12 @@ def validate_pack(data):
 
 
 def packs(db, project):
+    # A formerly custom suffix can become built-in after an upgrade. Retain the
+    # original row, but never activate it or reject the entire project's index.
     return {
         ext: validate_pack(json.loads(rules))
         for ext, rules in db.execute('SELECT ext,rules FROM cx_packs WHERE project=?', (project,))
+        if ext not in EXTENSIONS
     }
 
 

@@ -45,7 +45,7 @@ uv run --locked python dev.py scan-source ./export --pack '{"extension":"river",
 uv run --locked python dev.py --project demo add-pack SHA '{"extension":"mylua","name":"MyLua","grammar":"lua"}'
 ```
 
-A `.river` file can contain `routine Start`, `run Finish`, `routine Finish` on separate lines. The literal rule matches the first two whitespace-delimited tokens. The second example maps a new suffix to a built-in grammar. Re-index after `add-pack`. No scripts, arbitrary regex, module imports or overriding known extensions. Advanced adapters can produce [Analysis and Fact](../cortex/universal/model.py) records; this is a developer interface, not automatic plugin loading.
+A `.river` file can contain `routine Start`, `run Finish`, `routine Finish` on separate lines. The literal rule matches the first two whitespace-delimited tokens. The second example maps a new suffix to a built-in grammar. Re-index after `add-pack`. No scripts, arbitrary regex, module imports or overriding known extensions. Built-in filenames take priority: a `.dev` pack applies to `build.dev`, not `Dockerfile.dev` or `Containerfile.dev`. If a newer version supports a previously custom suffix, the old rule stays stored but inactive. Advanced adapters can produce [Analysis and Fact](../cortex/universal/model.py) records; this is a developer interface, not automatic plugin loading.
 
 `scan-source` accepts a folder or ZIP; it builds a disposable in-memory index, not a Git history. Use `--node` to inspect a typed key, `--symbol` for a definition, and `--unknown` only on reviewed input to include other text. Archive members are read without extraction. Use trusted local snapshots, not concurrent mutable trees. Git registration and persistent task operations still require a repository.
 

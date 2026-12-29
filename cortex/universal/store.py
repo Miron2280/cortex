@@ -3,7 +3,7 @@
 import json
 import re
 from cortex.universal.model import Fact
-from cortex.universal.registry import language
+from cortex.universal.registry import builtin_language
 
 MAX_BYTES = 4_000_000
 SCHEMA = """
@@ -112,7 +112,8 @@ def redact(text):
                 not start
                 or start.startswith('#')
                 or indent > parent
-                or (indent == parent and start.startswith('- '))
+                # YAML permits an indentless sequence, including a bare item marker.
+                or (indent == parent and re.match(r'^-(?:\s|$)', start))
             ):
                 yield hidden
                 continue
@@ -146,7 +147,11 @@ def index_file(db, fid, path, raw, pack=None):
     if lines != raw_lines:
         issues.append('redacted')
     text = '\n'.join('' if s == '[скрыто]' else s for s in lines) + '\n'
-    lang = language(path) if not pack else pack['name']
+    # Git, worktree overlays and folder/ZIP scans all select their provider here.
+    builtin = builtin_language(path)
+    if builtin is not None:
+        pack = None
+    lang = pack['name'] if pack else (builtin or 'text')
     level = 0
     defs = []
     refs = []

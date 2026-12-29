@@ -1,8 +1,11 @@
 """Boundary cases shared by indexing, handoff, data controls and review."""
 
+import json
 import tempfile
 from pathlib import Path
 from zipfile import ZipFile
+
+import yaml
 
 from tests.test_local import RepoCase
 from cortex.index.store import project
@@ -42,6 +45,83 @@ class Integrity(RepoCase):
         (self.repo / path).write_text('token: >+\n  MORE_MARKER\nplain: hello\n')
         self.assertNotIn('MORE_MARKER', str(self.op('review', path=path, mode='worktree')))
         self.assertNotIn('MORE_MARKER', str(call(self.db, 'inspect', 'demo', path=path, local=True)))
+
+    def test_yaml_indentless_sequence_keeps_secret_scope(self):
+        path = 'settings.yaml'
+        source = 'credentials:\n-\n  value: |-\n    DEMO_MARKER\n-\t# second\n  value: MORE_MARKER\npublic: safe\n'
+        self.assertEqual(
+            yaml.safe_load(source.replace('-\t#', '- #'))['credentials'][0]['value'], 'DEMO_MARKER'
+        )
+        self.load({path: source.replace('-\t#', '- #')})
+        result = call(self.db, 'inspect', 'demo', path=path)
+        self.assertIn('public: safe', str(result))
+        for marker in ('DEMO_MARKER', 'MORE_MARKER'):
+            self.assertNotIn(marker, str(result))
+            self.assertNotIn(marker, str(self.op('review', path=path)))
+            self.assertFalse(call(self.db, 'search', 'demo', query=marker)['code'])
+        (self.repo / path).write_text(source.replace('MORE_MARKER', 'LOCAL_MARKER'))
+        self.assertNotIn('LOCAL_MARKER', str(self.op('review', path=path, mode='worktree')))
+        self.assertNotIn('LOCAL_MARKER', str(call(self.db, 'inspect', 'demo', path=path, local=True)))
+
+    def test_saved_packs_yield_to_new_builtins_on_upgrade(self):
+        files = {
+            'a.chsql': 'SELECT * FROM orders',
+            'b.clickhouse': 'SELECT * FROM orders',
+            'c.graphqls': 'type Query { list: [String] }',
+        }
+        self.load(files)
+        with self.db:
+            for path in files:
+                ext = path.split('.')[1]
+                rules = dict(extension=ext, name='Legacy', defines='routine')
+                self.db.execute('INSERT INTO cx_packs VALUES(?,?,?)', ('demo', ext, json.dumps(rules)))
+            self.db.execute('UPDATE cx_analysis SET version=4')
+        self.assertGreaterEqual(int(self.refresh()['reindexed']), len(files))
+        for path in files:
+            self.assertTrue(self.op('facts', path=path)['facts'])
+            self.assertIn(path, self.op('review')['paths'])
+            self.assertNotEqual(self.op('depth', path=path)['file']['language'], 'Legacy')
+            rules = dict(extension=path.split('.')[1], name='Other', defines='run')
+            with self.assertRaisesRegex(ValueError, 'new lower-case extension'):
+                execute(self.repo.parent, 'demo', 'add-pack', dict(expected_sha=self.sha, rules=rules))
+        self.assertEqual(self.db.execute('SELECT count(*) FROM cx_packs').fetchone()[0], len(files))
+        self.assertEqual(self.refresh()['reindexed'], 0)
+
+    def test_pack_precedence_is_independent_of_index_history(self):
+        path = 'Dockerfile.dev'
+        data = 'FROM alpine:3.18\n'
+        self.load({path: data, 'build.dev': 'routine Build\n'})
+        original = self.op('facts', path=path)['facts']
+        self.assertIn('image:alpine:3.18', str(original))
+        pack = dict(extension='dev', name='Dev', defines='routine')
+        execute(self.repo.parent, 'demo', 'add-pack', dict(expected_sha=self.sha, rules=pack))
+        self.refresh()
+        self.assertEqual(self.op('facts', path=path)['facts'], original)
+        self.assertIn('symbol:Build', str(self.op('facts', path='build.dev')))
+        self.load({path: data + '# changed\n', 'Containerfile.dev': data})
+        for name in (path, 'Containerfile.dev'):
+            self.assertEqual(self.op('depth', path=name)['file']['language'], 'dockerfile')
+            self.assertIn('image:alpine:3.18', str(self.op('facts', path=name)))
+        self.load({path: data})
+        self.assertEqual(self.op('facts', path=path)['facts'], original)
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / path).write_text(data)
+            self.assertTrue(scan(folder, pack=pack, node='image:alpine:3.18')['facts'])
+
+    def test_legacy_graph_without_analysis_table_keeps_language_boundary(self):
+        self.load(
+            {
+                'entry.py': 'from missing import price\ndef local(): return 1\ndef invoke(): return local()+price()',
+                'missing.py.ts': 'export function price() { return 1 }',
+            }
+        )
+        with self.db:
+            self.db.execute('DROP TABLE cx_analysis')
+        impact = call(self.db, 'impact', 'demo', symbol='invoke')['definitions'][0]
+        self.assertEqual([x['symbol'] for x in impact['outgoing']], ['local'])
+        self.assertEqual(
+            call(self.db, 'impact', 'demo', symbol='price')['definitions'][0]['incoming'], []
+        )
 
     def test_same_line_overload_cannot_be_pinned(self):
         self.load({'amb.ts': 'class A { run() {} } class B { run() {} }'})

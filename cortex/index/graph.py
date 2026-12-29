@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS clones(fid INTEGER, symbol TEXT, line INTEGER, digest
 CREATE INDEX IF NOT EXISTS by_hash ON clones(digest);
 CREATE INDEX IF NOT EXISTS clone_file ON clones(fid);
 """
-VERSION = 5
+VERSION = 6
 
 
 def discard(db, fid):
@@ -34,18 +34,33 @@ def neighbors(db,project,definition,direction):
     from cortex.index.context_rank import target_keys
     from cortex.universal.links import family
     keys=target_keys(path)
-    lang=db.execute('SELECT language FROM cx_analysis WHERE fid=?',(fid,)).fetchone()
-    langs=family(lang[0] if lang else '')
+    has_analysis=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cx_analysis'").fetchone()
+    lang=has_analysis and db.execute('SELECT language FROM cx_analysis WHERE fid=?',(fid,)).fetchone()
+    if lang:
+        join='JOIN cx_analysis a ON a.fid=f.rowid'
+        match='a.language IN (?,?)'
+        langs=family(lang[0])
+    else:
+        # Read-only desktop snapshots can predate the table or its first rebuild.
+        # Only the three legacy syntax parsers emitted bound references.
+        join=''
+        match='(f.path GLOB ? OR f.path GLOB ?)'
+        if path.endswith('.py'):
+            langs=('*.py','*.py')
+        elif path.endswith(('.ts','.tsx')):
+            langs=('*.ts','*.tsx')
+        else:
+            langs=(None,None)
     params=','.join('?'*len(keys))
     incoming=db.execute(f"""SELECT f.path,r.line,r.owner,r.relation,f.kind
-        FROM refs r JOIN files f ON f.rowid=r.fid JOIN cx_analysis a ON a.fid=r.fid
-        WHERE r.target IN ({params}) AND r.symbol=? AND f.project=? AND a.language IN (?,?)
+        FROM refs r JOIN files f ON f.rowid=r.fid {join}
+        WHERE r.target IN ({params}) AND r.symbol=? AND f.project=? AND {match}
         ORDER BY f.path,r.line LIMIT 9""",(*keys,symbol,project,*langs))
-    outgoing=db.execute("""SELECT DISTINCT r.line,r.relation,f.path,s.symbol,s.start
+    outgoing=db.execute(f"""SELECT DISTINCT r.line,r.relation,f.path,s.symbol,s.start
         FROM refs r JOIN files f ON f.project=? AND f.path IN
         (r.target,r.target||'.ts',r.target||'.tsx',CASE WHEN r.target LIKE '%.py' THEN substr(r.target,1,length(r.target)-3)||'/__init__.py' END)
-        JOIN symbols s ON s.fid=f.rowid AND s.symbol=r.symbol JOIN cx_analysis a ON a.fid=s.fid
-        WHERE r.fid=? AND r.first=? AND r.owner=? AND a.language IN (?,?) ORDER BY r.line,f.path LIMIT 9""",
+        JOIN symbols s ON s.fid=f.rowid AND s.symbol=r.symbol {join}
+        WHERE r.fid=? AND r.first=? AND r.owner=? AND {match} ORDER BY r.line,f.path LIMIT 9""",
         (project,fid,start,symbol,*langs))
     for label,rows in [('incoming',incoming),('outgoing',outgoing)]:
         if direction not in ('both',label):
@@ -54,8 +69,9 @@ def neighbors(db,project,definition,direction):
         definition[label]=results[:8]
         if len(results)>8:
             definition[label+'_more']=True
-    from cortex.universal.links import enrich
-    enrich(db,project,definition,direction)
+    if lang:
+        from cortex.universal.links import enrich
+        enrich(db,project,definition,direction)
     definition.pop('fid')
     return definition
 
