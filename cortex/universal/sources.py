@@ -102,7 +102,10 @@ def scan(source, pack=None, unknown=False, node='', symbol='') -> dict:
     from cortex.universal.registry import validate_pack
 
     root = Path(source).resolve(strict=True)
-    rules = {pack['extension']: validate_pack(pack)} if pack else {}
+    rules = {}
+    if pack is not None:
+        validate_pack(pack)
+        rules[pack['extension']] = pack
     skipped = Counter()
     digest = hashlib.sha256()
     with closing(sqlite3.connect(':memory:')) as db:
@@ -114,11 +117,12 @@ def scan(source, pack=None, unknown=False, node='', symbol='') -> dict:
         )
         for path, raw in files(root, rules, unknown, skipped):
             oid = hashlib.sha256(raw).hexdigest()
-            digest.update(path.encode() + b'\0' + oid.encode())
             fid = db.execute(
                 'INSERT INTO files VALUES(?,?,?,?)', ('source', path, oid, category(path))
             ).lastrowid
             store.index_file(db, fid, path, raw, rules.get(suffix(path)))
+        for path, oid in db.execute('SELECT path,oid FROM files ORDER BY path'):
+            digest.update(path.encode() + b'\0' + oid.encode())
         p = dict(name='source', sha=digest.hexdigest())
         result: dict = dict(snapshot=p['sha'], excluded=skipped, **links.depth(db, p))
         result.pop('skipped')

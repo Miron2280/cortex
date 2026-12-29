@@ -4,9 +4,11 @@ from pathlib import PurePosixPath
 
 from cortex.index.graph import neighbors
 from cortex.index.store import EXT, PRIVATE
+from cortex.universal.links import family
+from cortex.universal.registry import language
 
 
-FILE=re.compile(r'(?<![\w./-])([\w@./$+-]+\.(?:'+'|'.join(sorted(EXT))+r'))(?![\w/-])(?::(\d{1,7}))?')
+FILE=re.compile(r'(?<![\w./-])([\w@./$+-]+\.(?:'+'|'.join(map(re.escape,sorted(EXT)))+r'))(?![\w/-])(?::(\d{1,7}))?')
 NAME=re.compile(r'(?<![\w$])[^\W\d][\w$]{0,119}(?![\w$])|\$[\w$]{1,119}')
 
 
@@ -124,9 +126,10 @@ def test_refs(db,project,item):
     def tests(path,name):
         keys=target_keys(path)
         return db.execute("SELECT f.path,min(r.line) FROM refs r JOIN files f ON f.rowid=r.fid "
-                          "WHERE f.project=? AND f.kind='test' AND r.symbol=? AND r.target IN ("+
+                          "JOIN cx_analysis a ON a.fid=f.rowid WHERE f.project=? AND f.kind='test' "
+                          "AND r.symbol=? AND a.language IN (?,?) AND r.target IN ("+
                           ','.join('?'*len(keys))+') GROUP BY f.path ORDER BY f.path LIMIT 5',
-                          (project,name,*keys)).fetchall()
+                          (project,name,*family(language(path)),*keys)).fetchall()
     direct=tests(item['path'],item['symbol'])
     if direct:
         for path,line in direct:
@@ -168,7 +171,7 @@ def targeted_hits(db,p,graph) -> dict:
     if not graph.get('definitions'):
         return hits
     item=graph['definitions'][0]
-    path,name=item['path'],item['symbol']
+    path=item['path']
     kind,body=db.execute('SELECT f.kind,d.body FROM files f JOIN docs d ON f.rowid=d.rowid '
                          'WHERE f.project=? AND f.path=?',(p['name'],path)).fetchone()
     lines=body.split('\n')

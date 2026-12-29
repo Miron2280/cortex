@@ -1,6 +1,7 @@
 """Проверки дельты индексированного коммита, не рабочего дерева и не CI."""
 import os
 import subprocess
+from cortex.universal.store import MAX_BYTES
 from collections import Counter
 
 from cortex.index.store import git
@@ -15,7 +16,7 @@ def blobs(root,oids):
         for oid in oids:
             proc.stdin.write((oid+'\n').encode());proc.stdin.flush()
             head=proc.stdout.readline().split()
-            if len(head)!=3 or head[0].decode()!=oid or head[1]!=b'blob' or int(head[2])>4_000_000:
+            if len(head)!=3 or head[0].decode()!=oid or head[1]!=b'blob' or int(head[2])>MAX_BYTES:
                 raise ValueError('Ожидался доступный объект допустимого размера')
             raw=proc.stdout.read(int(head[2]))
             if proc.stdout.read(1)!=b'\n':
@@ -41,7 +42,7 @@ def quality(db,p,path='',offset=0,*,full=False) -> dict:
             info,key=entry.split('\t',1)
             mode,_,oid,size=info.split()
             if key in files:
-                old[key]=oid if mode.startswith('100') and int(size)<=600000 else None
+                old[key]=oid if mode.startswith('100') and int(size)<=MAX_BYTES else None
     return compare(db,p,base,old,files,path,offset,full=full)
 
 

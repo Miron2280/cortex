@@ -81,6 +81,7 @@ def distill(data, budget) -> dict:
 def ingest(db, p, kind, payload):
     project_name, sha = p['name'], p['sha']
     records = []
+    filtered = issue_count = 0
     files = {r[0] for r in db.execute('SELECT path FROM files WHERE project=?', (project_name,))}
     if kind == 'hypotheses':
         items = json.loads(payload)
@@ -110,10 +111,13 @@ def ingest(db, p, kind, payload):
                 path in files or (path == '@events' and kind in ('openlineage', 'otlp')),
                 'Unknown import path',
             )
+            issue_count += len(analysis.issues)
             for fact in analysis.facts:
                 edge = row(fact, path)
                 if edge:
                     records.append((path, *edge))
+                else:
+                    filtered += 1
                 require(len(records) <= 100000, 'Too many facts')
     require(records, 'No usable facts; existing evidence retained')
     with db:
@@ -131,6 +135,8 @@ def ingest(db, p, kind, payload):
         provider=kind,
         revision=sha,
         imported=len(records),
+        filtered=filtered,
+        issues=issue_count,
         basis='External evidence for caller-specified revision',
     )
 

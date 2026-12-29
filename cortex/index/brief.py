@@ -183,6 +183,8 @@ def add_query(result,header,budget,mode,query,graph,journal):
         result['latest_version']=notes[0]['version']
         if any(event['sha']!=header['sha'] for event in notes):
             result['task_version_warning']='other snapshot; verify with resume'
+    if journal.get('more_witnesses'):
+        result.update(more_witnesses=True,next_scope_offset=journal['next_scope_offset'],limited=True)
     if journal.get('next_before') or graph.get('more'):
         result['limited']=True
     for key in ('intake','query'):
@@ -343,7 +345,7 @@ def context(db,p,task,budget=4000,task_id='',mode='worktree',expected_sha=''):
     question=add_question(result,board,hints,add)
     for gap in gaps(graph,hits):
         add('gaps',gap)
-    if task_id and not notes:
+    if task_id and not notes and not journal.get('witnesses'):
         add('gaps','task_not_found')
     for key in ('code','test'):
         if hits[key]:

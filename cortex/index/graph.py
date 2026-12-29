@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS clones(fid INTEGER, symbol TEXT, line INTEGER, digest
 CREATE INDEX IF NOT EXISTS by_hash ON clones(digest);
 CREATE INDEX IF NOT EXISTS clone_file ON clones(fid);
 """
-VERSION = 4
+VERSION = 5
 
 
 def discard(db, fid):
@@ -31,22 +31,22 @@ def update(db,fid,path,raw,pack=None):
 
 def neighbors(db,project,definition,direction):
     fid,path,symbol,start=map(definition.get,('fid','path','symbol','start'))
-    keys=[path]
-    if path.endswith(('.tsx','.ts')):
-        keys.append(path.rsplit('.',1)[0])
-    if path.endswith('/__init__.py'):
-        keys.append(path[:-len('/__init__.py')]+'.py')
+    from cortex.index.context_rank import target_keys
+    from cortex.universal.links import family
+    keys=target_keys(path)
+    lang=db.execute('SELECT language FROM cx_analysis WHERE fid=?',(fid,)).fetchone()
+    langs=family(lang[0] if lang else '')
     params=','.join('?'*len(keys))
     incoming=db.execute(f"""SELECT f.path,r.line,r.owner,r.relation,f.kind
-        FROM refs r JOIN files f ON f.rowid=r.fid
-        WHERE r.target IN ({params}) AND r.symbol=? AND f.project=?
-        ORDER BY f.path,r.line LIMIT 9""",(*keys,symbol,project))
+        FROM refs r JOIN files f ON f.rowid=r.fid JOIN cx_analysis a ON a.fid=r.fid
+        WHERE r.target IN ({params}) AND r.symbol=? AND f.project=? AND a.language IN (?,?)
+        ORDER BY f.path,r.line LIMIT 9""",(*keys,symbol,project,*langs))
     outgoing=db.execute("""SELECT DISTINCT r.line,r.relation,f.path,s.symbol,s.start
         FROM refs r JOIN files f ON f.project=? AND f.path IN
         (r.target,r.target||'.ts',r.target||'.tsx',CASE WHEN r.target LIKE '%.py' THEN substr(r.target,1,length(r.target)-3)||'/__init__.py' END)
-        JOIN symbols s ON s.fid=f.rowid AND s.symbol=r.symbol
-        WHERE r.fid=? AND r.first=? AND r.owner=? ORDER BY r.line,f.path LIMIT 9""",
-        (project,fid,start,symbol))
+        JOIN symbols s ON s.fid=f.rowid AND s.symbol=r.symbol JOIN cx_analysis a ON a.fid=s.fid
+        WHERE r.fid=? AND r.first=? AND r.owner=? AND a.language IN (?,?) ORDER BY r.line,f.path LIMIT 9""",
+        (project,fid,start,symbol,*langs))
     for label,rows in [('incoming',incoming),('outgoing',outgoing)]:
         if direction not in ('both',label):
             continue

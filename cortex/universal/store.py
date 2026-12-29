@@ -62,6 +62,16 @@ def row(fact, path):
         fact.status,
         fact.analyzer or 'syntax',
     )
+    if rel == 'CALLS_HTTP' and isinstance(dst, str):
+        # Distinguish origins without persisting raw authorities, credentials or URLs.
+        absolute = re.fullmatch(
+            r'http:([A-Z]+) (https?://[\w.-]+(?::\d{1,5})?)(/[\w/{}.:*~<>-]{0,200})', dst
+        )
+        if absolute:
+            from hashlib import sha256
+
+            method, authority, route = absolute.groups()
+            dst = f'http:{method} origin:{sha256(authority.encode()).hexdigest()[:24]}{route}'
     if (
         not all(map(valid, (src, dst, rel, analyzer)))
         or not re.fullmatch('[A-Z_]{1,48}', rel)
@@ -81,25 +91,42 @@ def row(fact, path):
 
 
 def redact(text):
-    """Keep line positions, including private-key bodies and common configuration fields."""
+    """Hide secret-like keys, their indented values and PEM bodies without moving lines."""
     from cortex.index.store import clean
 
-    block = False
     hidden = '[скрыто]'
+    block = False
+    parent = None
     for line in text.splitlines():
+        start = line.lstrip()
+        indent = len(line) - len(start)
         if '-----BEGIN ' in line:
             block = True
         if block:
-            yield hidden
             if '-----END ' in line:
                 block = False
-        elif re.search(
+            yield hidden
+            continue
+        if parent is not None:
+            if (
+                not start
+                or start.startswith('#')
+                or indent > parent
+                or (indent == parent and start.startswith('- '))
+            ):
+                yield hidden
+                continue
+            parent = None
+        if clean(line) != line or re.search(
             r'(?i)\b(?:token|bearer|cookie|credentials?|connectionstring|private[_-]?key|client[_-]?secret)\b',
             line,
         ):
+            # Include YAML folded/literal blocks, nested mappings and list items.
+            if ':' in line or '=' in line:
+                parent = indent
             yield hidden
         else:
-            yield clean(line)
+            yield line
 
 
 def index_file(db, fid, path, raw, pack=None):
@@ -188,7 +215,8 @@ def index_file(db, fid, path, raw, pack=None):
                         'syntax:' + lang,
                     )
                 )
-    defs = list(dict.fromkeys(d for d in defs if valid(d[0])))
+    # Different AST nodes can share a name and a one-line span. Keep multiplicity.
+    defs = [d for d in defs if valid(d[0])]
     refs = [r for r in refs if valid(r[0]) and valid(r[-1])]
     facts.extend(
         Fact('@file', 'DEFINES', 'symbol:' + symbol, start, 'DECLARED', 'syntax:' + lang)

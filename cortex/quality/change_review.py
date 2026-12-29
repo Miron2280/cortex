@@ -10,7 +10,7 @@ from cortex.quality.quality import blobs
 from cortex.quality.standards import policy
 from cortex.index.store import clean,git,category
 from cortex.universal.registry import allowed,packs
-from cortex.universal.store import MAX_BYTES,redact
+from cortex.universal.store import MAX_BYTES,decode,redact
 from cortex.workflow.tasks import require
 
 
@@ -65,7 +65,7 @@ def changes(db,p,mode) -> tuple[dict,dict,dict]:
     sha=p['sha']
     current=dict(db.execute('SELECT path,oid FROM files WHERE project=?',(p['name'],)))
     if mode=='worktree':
-        meta,local=capture(p,False)
+        meta,local=capture(p,False,packs(db,p['name']))
         require(meta['head']==sha,'Сначала обновите снимок')
         return dict(mode=mode,base=sha,**meta),current,local
     parents=git(p['root'],'rev-list','--parents','-1',sha).split()
@@ -112,14 +112,15 @@ def review_quality(db,p,path,a,b,limits):
 
 
 def affected(db,p,path):
-    keys=[path]
-    if path.endswith(('.tsx','.ts')):
-        keys.append(path.rsplit('.',1)[0])
-    if path.endswith('/__init__.py'):
-        keys.append(path.removesuffix('/__init__.py')+'.py')
+    from cortex.index.context_rank import target_keys
+    from cortex.universal.links import family
+    from cortex.universal.registry import language
+    keys=target_keys(path)
     rows=db.execute('SELECT f.path,f.kind,min(r.line) line,r.symbol FROM refs r JOIN files f ON r.fid=f.rowid '
-                    'WHERE f.project=? AND f.path<>? AND r.target IN ('+','.join('?'*len(keys))+') '
-                    "GROUP BY f.path,f.kind ORDER BY (f.kind='test') DESC,f.path,line LIMIT 41",(p['name'],path,*keys)).fetchall()
+                    'JOIN cx_analysis a ON a.fid=f.rowid WHERE f.project=? AND f.path<>? '
+                    'AND a.language IN (?,?) AND r.target IN ('+','.join('?'*len(keys))+') '
+                    "GROUP BY f.path,f.kind ORDER BY (f.kind='test') DESC,f.path,line LIMIT 41",
+                    (p['name'],path,*family(language(path)),*keys)).fetchall()
     return [dict(r) for r in rows[:40] if permitted(r[0]) and permitted(r[3])],len(rows)>40
 
 
@@ -139,14 +140,19 @@ def scan(db,p,mode='commit',path='',history_size=0) -> dict:
             b=next(stream) if isinstance(delta[k],str) else (delta[k] or b'')
             total+=len(a)+len(b)
             require(total<=48000000,'Проверьте дельту по отдельным файлам')
-            if b'\0' in a or b'\0' in b:
+            raw_before,raw_after=a,b
+            before,enc_before=decode(a)
+            after,enc_after=decode(b)
+            if 'binary' in (enc_before,enc_after) or '\0' in before or '\0' in after:
                 meta['binary_skipped']=meta.get('binary_skipped',0)+1
                 continue
+            a,b=before.encode('utf-8'),after.encode('utf-8')
             diff=patch_rows(a,b)
             flags,partial=review_quality(db,p,k,a,b,limits)
             impacted,limited=affected(db,p,k)
             row=dict(path=k,kind=category(k),diff=diff,findings=flags,partial=partial,
-                     eol_only=not diff and a!=b,
+                     eol_only=not diff and a!=b and enc_before==enc_after,
+                     encoding_only=not diff and a==b and raw_before!=raw_after,
                      impacted=impacted,limited=limited,added=sum(x.startswith('+') for x in diff),
                      removed=sum(x.startswith('-') for x in diff),lines=len(b.splitlines()),
                      before=len(a.splitlines()),history=history(p,k,history_size) if history_size else [])
@@ -155,7 +161,7 @@ def scan(db,p,mode='commit',path='',history_size=0) -> dict:
     finally:
         stream.close()
     if mode=='worktree':
-        now=capture(p,False)[0]
+        now=capture(p,False,packs(db,p['name']))[0]
         require(all(meta[k]==v for k,v in now.items()),'Рабочие файлы изменились во время чтения')
     return dict(version=meta,policy=limits,files=rows)
 

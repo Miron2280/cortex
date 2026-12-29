@@ -9,7 +9,8 @@ from hashlib import sha256
 import json
 import re
 from cortex.index.brief import workspace, render
-from cortex.universal.links import candidates
+from cortex.universal.links import candidates, family
+from cortex.index.context_rank import target_keys
 from cortex.universal.store import valid
 
 MAX_NODES = 32
@@ -101,12 +102,14 @@ def footprint(db, p, path, symbol, checks) -> dict:
             elif dest not in visited:
                 gaps.add('depth_limit:' + dest)
         # Candidate tests are suggestions only. Do not equate references with coverage.
+        keys = target_keys(file)
+        params = ','.join('?' * len(keys))
         for test, blob in db.execute(
-            '''SELECT DISTINCT f.path,f.oid FROM refs r JOIN files f ON f.rowid=r.fid
+            f'''SELECT DISTINCT f.path,f.oid FROM refs r JOIN files f ON f.rowid=r.fid
                 JOIN cx_analysis a ON a.fid=f.rowid WHERE f.project=? AND f.kind='test'
-                AND r.symbol=? AND ((r.target='' AND a.language=?) OR r.target=? OR r.target||'.ts'=?
-                OR r.target||'.tsx'=?) ORDER BY f.path LIMIT 9''',
-            (project, name, lang, file, file, file),
+                AND r.symbol=? AND a.language IN (?,?) AND (r.target='' OR r.target IN ({params}))
+                ORDER BY f.path LIMIT 9''',
+            (project, name, *family(lang), *keys),
         ):
             if len(tests) >= 8:
                 gaps.add('test_limit')
@@ -280,12 +283,13 @@ def recheck(db, p, task, label, version=0, budget=3600):
     return data
 
 
-def hints(db, p, task):
+def hints(db, p, task, offset=0):
+    require(type(offset) is int and 0 <= offset < 1000000, 'Invalid scope offset')
     rows = db.execute(
         '''SELECT * FROM cx_checks WHERE project=? AND task=? AND (label,version) IN
         (SELECT label,max(version) FROM cx_checks WHERE project=? AND task=? GROUP BY label)
-        ORDER BY rowid DESC LIMIT 5''',
-        (p['name'], task, p['name'], task),
+        ORDER BY rowid DESC LIMIT 5 OFFSET ?''',
+        (p['name'], task, p['name'], task, offset),
     ).fetchall()
     if not rows:
         return {}
@@ -302,4 +306,8 @@ def hints(db, p, task):
                 gaps=len(data['gaps']),
             )
         )
-    return dict(witnesses=notes, more_witnesses=len(rows) > 4)
+    return dict(
+        witnesses=notes,
+        more_witnesses=len(rows) > 4,
+        next_scope_offset=offset + 4 if len(rows) > 4 else None,
+    )

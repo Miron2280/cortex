@@ -122,7 +122,7 @@ from cortex.agents import reuse
 
 from cortex.universal import links,witness
 
-READ={'depth':links.depth,'facts':links.facts,'bridge':links.bridge,'recheck':witness.recheck,
+READ={'depth':links.depth,'facts':links.facts,'bridge':links.bridge,'recheck':witness.recheck,'scopes':witness.hints,
       'suggestions':learning.candidates,'connections':learning.connections,'locate':locations.locate,'packet':reuse.bundle,'practice':mentoring.practice,'memory':mentoring.history,'review':change_review.review,
       'checkpoint':checkpoints.checkpoint,'economy':continuity.economy,'map':engineering.neighborhood,'handover':engineering.continuity,
       'retrospective':engineering.retrospective,'pyrefs':pyrefs.references,'contracts':footprints.contracts,'efficiency':efficiency.compare,
@@ -153,7 +153,7 @@ ACTIONS = {'workbench':dispatch,'usage':usage,'quality':quality,'task_status':ta
 def read_head(db,name,action,kwargs):
     # Явные снимки и записи никогда не переназначаются на другой коммит.
     auto = action in ('context','search','inspect','impact','quality') and kwargs.get('mode')!='snapshot'
-    if action=='workbench' and kwargs.get('operation') in ('map','contracts','pyrefs','review','checkpoint','packet','locate','recheck','depth','facts','bridge'):
+    if action=='workbench' and kwargs.get('operation') in ('map','contracts','pyrefs','review','checkpoint','packet','locate','recheck','depth','facts','bridge','scopes'):
         auto=True
     return continuity.ensure(db,name) if auto else None
 

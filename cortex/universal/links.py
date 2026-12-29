@@ -4,14 +4,24 @@ import json
 from cortex.universal.store import STATUS, valid
 
 
+def family(lang):
+    return ('typescript', 'tsx') if lang in ('typescript', 'tsx') else (lang, lang)
+
+
 def candidates(db, project, lang, target, symbol):
     if target:
+        paths = [target]
+        if lang in ('typescript', 'tsx'):
+            paths.extend((target + '.ts', target + '.tsx'))
+        elif lang == 'python' and target.endswith('.py'):
+            paths.append(target[:-3] + '/__init__.py')
+        params = ','.join('?' * len(paths))
         return db.execute(
-            """SELECT f.path,s.start FROM symbols s JOIN files f ON f.rowid=s.fid
-            WHERE f.project=? AND s.symbol=? AND f.path IN (?,?||'.ts',?||'.tsx',
-              CASE WHEN ? LIKE '%.py' THEN substr(?,1,length(?)-3)||'/__init__.py' END)
+            f"""SELECT f.path,s.start FROM symbols s JOIN files f ON f.rowid=s.fid
+            JOIN cx_analysis a ON a.fid=s.fid
+            WHERE f.project=? AND s.symbol=? AND f.path IN ({params}) AND a.language IN (?,?)
             ORDER BY f.path,s.start LIMIT 2""",
-            (project, symbol, target, target, target, target, target, target),
+            (project, symbol, *paths, *family(lang)),
         ).fetchall()
     return db.execute(
         '''SELECT f.path,s.start FROM symbols s JOIN files f ON f.rowid=s.fid

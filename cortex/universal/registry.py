@@ -20,7 +20,7 @@ EXTENSIONS: dict[str, str] = {k: k for k in GRAMMARS}
 for group in """python py pyw pyi;typescript ts mts cts;javascript js mjs cjs jsx;ruby rb rake gemspec;
 csharp cs csx;fsharp fs fsx;rust rs;cpp cc cxx hpp hh hxx;c h;kotlin kt kts;haskell hs;commonlisp lisp cl;
 elisp el;clojure clj cljs cljc;bash sh zsh;powershell ps1 psm1;elixir ex exs;erlang erl hrl;php phtml;
-bsl os;xml xsd xslt csproj mdo;yaml yml;sql ddl dml;hcl tf tfvars;graphql gql;html htm;markdown md mdx;
+bsl os;xml xsd xslt csproj mdo;yaml yml;sql ddl dml chsql clickhouse;hcl tf tfvars;graphql gql graphqls;html htm;markdown md mdx;
 pascal pas pp dpr;fortran f f90 f95 f03 f08;cobol cbl cob cpy;perl pl pm;ocaml ml;ocaml_interface mli;
 julia jl;solidity sol;verilog sv svh;vhdl vhd;scala sc;objc m mm;groovy gradle;latex tex;asm s;racket rkt;
 scheme scm ss;gdscript gd;cuda cu cuh;ada adb ads;text txt adoc 1cql sdbl""".split(';'):
@@ -38,6 +38,8 @@ def suffix(path):
 
 def language(path):
     name = path.rsplit('/', 1)[-1].lower()
+    if name.startswith(('dockerfile.', 'containerfile.')):
+        return 'dockerfile'
     return FILES.get(name, EXTENSIONS.get(suffix(path), 'text'))
 
 
@@ -56,7 +58,13 @@ def allowed(path, extra=(), unknown=False):
         return False
     if SKIP.search(path.removeprefix('.github/workflows/')):
         return False
-    return unknown or p.name.lower() in FILES or suffix(path) in EXTENSIONS or suffix(path) in extra
+    return (
+        unknown
+        or p.name.lower() in FILES
+        or suffix(path) in EXTENSIONS
+        or suffix(path) in extra
+        or language(path) == 'dockerfile'
+    )
 
 
 def validate_pack(data):

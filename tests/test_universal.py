@@ -227,7 +227,9 @@ class Offline(unittest.TestCase):
                 ],
             )
             async with stdio_client(opts) as (r, w), ClientSession(r, w) as c:
-                await c.initialize()
+                handshake = await c.initialize()
+                self.assertNotIn('task_update', str(handshake.instructions))
+                self.assertIn('scopes', str(handshake.instructions))
                 self.assertEqual(
                     {t.name for t in (await c.list_tools()).tools},
                     {'impact', 'inspect_file', 'context', 'workbench'},

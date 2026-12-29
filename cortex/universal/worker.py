@@ -16,10 +16,13 @@ def analyze(path, text, pack):
     results = []
     if pack and not pack.get('grammar'):
         return [literal(pack, text)]
+    # Dispatch data formats by the selected grammar, not a custom extension.
+    # The synthetic suffix is only a parser hint; storage always uses the original path.
+    routed = path.rsplit('.', 1)[0] + '.' + lang if pack else path
     if lang in ('bsl', 'xml'):
         from cortex.universal import onec
 
-        provider = onec.analyze(path, text)
+        provider = onec.analyze(routed, text)
         if provider is not None:
             results.append(provider)
     if (
@@ -40,9 +43,11 @@ def analyze(path, text, pack):
     if not results or lang != 'bsl':
         from cortex.universal import domain
 
-        more = domain.analyze(path, text)
+        more = domain.analyze(routed, text)
         if more is not None:
             results.append(more)
+    if pack and not results:
+        results.append(Analysis(lang, issues=['no_extracted_facts']))
     return results
 
 

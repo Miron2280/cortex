@@ -92,6 +92,8 @@ class Atlas:
 
 
 def build(db,p):
+    from cortex.universal.links import family
+    from cortex.universal.registry import language
     a=Atlas()
     name=(p['name'],)
     for path,kind in db.execute('SELECT path,kind FROM files WHERE project=? ORDER BY path',name):
@@ -109,7 +111,8 @@ def build(db,p):
             # Never guess an identity from a global name in the static graph.
             a.issues['name_only']+=1
             continue
-        matches=a.calls.get((target,symbol),set())
+        langs=family(language(path))
+        matches={i for i in a.calls.get((target,symbol),set()) if language(a.nodes[i]['path']) in langs}
         if len(matches)==1:
             a.link(a.owner(path,line),next(iter(matches)),kind,line)
         else:
