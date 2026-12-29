@@ -6,10 +6,12 @@ from contextlib import closing
 
 from cortex.index import graph
 from cortex.index.brief import workspace
-from cortex.index.store import EXT,PRIVATE,category,clean,git,index,project
+from cortex.index.store import category,git,index,project
+from cortex.universal.registry import allowed,packs,suffix
+from cortex.universal.store import MAX_BYTES
 
 
-def capture(p,include_new):
+def capture(p,include_new,extra=()):
     info: dict=workspace(p)
     if info['state'] not in ('matches','dirty','different_head'):
         raise ValueError('Рабочее дерево недоступно')
@@ -23,7 +25,7 @@ def capture(p,include_new):
     skipped=0
     size=0
     for path in sorted(tracked | (new if include_new else set())):
-        if path.rsplit('.',1)[-1] not in EXT or PRIVATE.search(path) or len(path)>300:
+        if not allowed(path,extra):
             skipped+=1
             continue
         candidate=root/path
@@ -36,9 +38,9 @@ def capture(p,include_new):
         if not candidate.is_file() or candidate.stat().st_nlink>1:
             raise ValueError('Нужен обычный файл без ссылок')
         with candidate.open('rb') as f:
-            raw=f.read(600001)
+            raw=f.read(MAX_BYTES+1)
         size+=len(raw)
-        if size>24_000_000 or len(raw)>600000 or b'\0' in raw:
+        if size>24_000_000 or len(raw)>MAX_BYTES:
             raise ValueError('Изменения выходят за пределы текстового индекса')
         changes[path]=raw
     identity=hashlib.sha256(info['head'].encode())
@@ -60,8 +62,7 @@ def apply(db,p,changes):
             continue
         rid=db.execute('INSERT INTO files VALUES(?,?,?,?)',
             (p['name'],path,'local',category(path))).lastrowid
-        graph.update(db,rid,path,raw)
-        body='\n'.join(clean(x)[:500] for x in raw.decode('utf8','replace').splitlines())
+        body=graph.update(db,rid,path,raw,packs(db,p['name']).get(suffix(path)))
         db.execute('INSERT INTO docs(rowid,path,body) VALUES(?,?,?)',(rid,path,body))
 
 
@@ -71,7 +72,8 @@ def live(source,p,action,params,include_new=False):
     from cortex.index.brief import render
     if action not in ('context','search','inspect','impact','quality'):
         raise ValueError('Только чтение')
-    meta,changes=capture(p,include_new)
+    extra=packs(source,p['name'])
+    meta,changes=capture(p,include_new,extra)
     if params.get('expected_sha') and params['expected_sha']!=meta['head']:
         return dict(project=p['name'],sha=meta['head'],blocked='workspace_head_mismatch')
     with closing(sqlite3.connect(':memory:')) as db:
@@ -95,6 +97,6 @@ def live(source,p,action,params,include_new=False):
         result={**header,**answer}
         if action=='context' and len(render(result))>params.get('budget',4000):
             raise ValueError('Увеличьте бюджет для описания рабочей копии')
-    if capture(p,include_new)[0]!=meta:
+    if capture(p,include_new,extra)[0]!=meta:
         raise ValueError('Во время чтения рабочее дерево изменилось')
     return result

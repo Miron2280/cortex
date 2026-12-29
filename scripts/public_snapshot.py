@@ -26,7 +26,8 @@ FIXED.update('docs/ru/' + guide + '.md' for guide in (
     'process','server','tasks','workbench','architecture'))
 FIXED.update('scripts/' + name + '.py' for name in (
     'pilot','benchmark','public_snapshot','build_desktop','smoke','smoke_tasks'))
-PACKAGES = {'index','agents','workflow','release','quality','integrations','visualization'}
+FIXED.update({'docs/universal.md','docs/domain.md','docs/importers.md','docs/ru/onec.md'})
+PACKAGES = {'universal','index','agents','workflow','release','quality','integrations','visualization'}
 EXCLUDED={'AGENTS.md','EVALUATION.md','LOCAL-RESULTS.md','PROCESS-RESULTS.md','GREENFIELD-RESULTS.md'}
 BLOCKED=re.compile(r'(?i)(?:[A-Z]:[\\/]+Users[\\/]+(?![<${])|/home/[a-z0-9._-]+/|'
                    r'-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----|'

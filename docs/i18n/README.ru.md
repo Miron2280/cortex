@@ -70,7 +70,7 @@ flowchart LR
 <details>
 <summary><strong>Что может сломаться?</strong></summary>
 
-Найдите места вызова и ссылки в Python, TypeScript и TSX. Это подсказки для проверки, а не подтверждение вызова во время работы программы.
+Для Python, TypeScript, Go, Rust, C#, Java и других языков можно проверить, что менялось в зависимостях между сессиями. `pin_scope` фиксирует область задачи, `recheck` показывает цепочку до правки и подходящие тесты. Это не результат их запуска. [Примеры](../universal.md) · [Анализ 1С](../ru/onec.md).
 
 `impact → workbench map` · [graph.py](../../cortex/index/graph.py)
 

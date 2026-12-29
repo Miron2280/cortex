@@ -6,7 +6,7 @@ This is the public repository of [Miron2280](https://github.com/Miron2280). No o
 
 ## Dependencies
 
-The repository contains source and lockfiles, not vendored packages. Dependencies retain their own terms. The direct Python dependencies (MCP SDK, pydantic-monty, Tree-sitter and the Python and TypeScript grammars) use MIT; the optional TypeScript compiler uses Apache-2.0. Check the installed distributions for complete notices, including transitive dependencies.
+The repository contains source and lockfiles, not vendored packages. Dependencies retain their own terms. The MCP SDK, pydantic-monty, Tree-sitter, the direct Python, TypeScript and BSL grammars, SQLGlot and PyYAML use MIT. See the language pack (MIT OR Apache-2.0) and its individual grammars for their notices. Other direct dependencies include defusedxml (PSFL), protobuf (BSD-3-Clause) and the optional TypeScript compiler (Apache-2.0). Check the installed distributions for complete notices, including transitive dependencies.
 
 ## Exporting a reviewed revision
 

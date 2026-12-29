@@ -1,6 +1,7 @@
 """Проверки дельты индексированного коммита, не рабочего дерева и не CI."""
 import os
 import subprocess
+from cortex.universal.store import MAX_BYTES
 from collections import Counter
 
 from cortex.index.store import git
@@ -15,7 +16,7 @@ def blobs(root,oids):
         for oid in oids:
             proc.stdin.write((oid+'\n').encode());proc.stdin.flush()
             head=proc.stdout.readline().split()
-            if len(head)!=3 or head[0].decode()!=oid or head[1]!=b'blob' or int(head[2])>600000:
+            if len(head)!=3 or head[0].decode()!=oid or head[1]!=b'blob' or int(head[2])>MAX_BYTES:
                 raise ValueError('Ожидался доступный объект допустимого размера')
             raw=proc.stdout.read(int(head[2]))
             if proc.stdout.read(1)!=b'\n':
@@ -32,7 +33,7 @@ def quality(db,p,path='',offset=0,*,full=False) -> dict:
         raise ValueError('Нет доступного первого родителя для сравнения')
     base=parents[1]
     files={r['path']:r['oid'] for r in db.execute('SELECT f.path,f.oid FROM files f JOIN parsed g '
-          'ON f.rowid=g.fid WHERE f.project=? AND f.kind=?',(p['name'],'code'))}
+          'ON f.rowid=g.fid WHERE f.project=? AND f.kind=?',(p['name'],'code')) if r['path'].endswith(('.py','.ts','.tsx'))}
     if path and path not in files:
         raise ValueError('Нужен индексированный путь Python/TS/TSX вне тестов')
     old={}
@@ -41,7 +42,7 @@ def quality(db,p,path='',offset=0,*,full=False) -> dict:
             info,key=entry.split('\t',1)
             mode,_,oid,size=info.split()
             if key in files:
-                old[key]=oid if mode.startswith('100') and int(size)<=600000 else None
+                old[key]=oid if mode.startswith('100') and int(size)<=MAX_BYTES else None
     return compare(db,p,base,old,files,path,offset,full=full)
 
 

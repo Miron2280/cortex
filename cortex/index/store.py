@@ -6,7 +6,10 @@ from cortex.index import graph
 import subprocess
 from pathlib import Path
 
-EXT = set('py ts tsx js jsx vue svelte md rs java go cs c cpp h sql rb php kt swift bsl css sh'.split())
+from cortex.universal.registry import EXTENSIONS,allowed,packs,suffix
+from cortex.universal.store import MAX_BYTES, SCHEMA as universal
+
+EXT = set(EXTENSIONS)
 PRIVATE = re.compile(r'(?i)secret|credential|password|private[_-]?key|\.env|\.min\.|(?:^|/)(?:vendor|node_modules|dist|build|fixtures)/')
 SENSITIVE = re.compile(r'(?i)password|passwd|secret|api[_-]?key|authorization|access[_-]?token|bearer\s+|-----BEGIN|://[^/ ]+:[^/ ]+@|[a-z0-9_+-]{48,}')
 
@@ -47,7 +50,7 @@ def connect(folder):
     from cortex.integrations import source_lookup
     from cortex.release import exchange
     from cortex.quality import runtime_probe
-    db.executescript(graph.SCHEMA+SCHEMA+automatic+behavior_schema+panel_schema+client_schema+reuse_schema+debt.SCHEMA+studies.SCHEMA+workqueue.SCHEMA+evidence.SCHEMA+flow.SCHEMA+gitlab_ci.SCHEMA+discovery.SCHEMA+products.SCHEMA+assembly.SCHEMA+source_lookup.SCHEMA+exchange.SCHEMA+runtime_probe.SCHEMA)
+    db.executescript(universal+graph.SCHEMA+SCHEMA+automatic+behavior_schema+panel_schema+client_schema+reuse_schema+debt.SCHEMA+studies.SCHEMA+workqueue.SCHEMA+evidence.SCHEMA+flow.SCHEMA+gitlab_ci.SCHEMA+discovery.SCHEMA+products.SCHEMA+assembly.SCHEMA+source_lookup.SCHEMA+exchange.SCHEMA+runtime_probe.SCHEMA)
     return db
 
 
@@ -76,22 +79,26 @@ def category(path):
 
 def changes(db,name,root,sha):
     previous = {r['path']:r for r in db.execute('SELECT rowid,* FROM files WHERE project=?',(name,))}
-    ready = {r[0] for r in db.execute('SELECT fid FROM parsed WHERE version=?',(graph.VERSION,))}
+    rules=packs(db,name)
+    skipped=0
+    ready = {r[0] for r in db.execute('SELECT a.fid FROM cx_analysis a JOIN files f ON f.rowid=a.fid '
+                                      'WHERE f.project=? AND a.version=?',(name,graph.VERSION))}
     changed, count = [], 0
     for record in git(root,'ls-tree','-rlz',sha).rstrip('\0').split('\0'):
         if not record:
             continue
         info, path = record.split('\t',1)
         mode, _, oid, size = info.split()
-        if (not mode.startswith('100') or path.rsplit('.',1)[-1] not in EXT
-            or PRIVATE.search(path) or int(size)>600000 or len(path)>300):
+        if not mode.startswith('100') or not allowed(path,rules) or int(size)>MAX_BYTES:
+            skipped+=1
             continue
         count += 1
-        reusable = not path.endswith(('.py','.ts','.tsx')) or (path in previous and previous[path]['rowid'] in ready)
+        reusable = path in previous and previous[path]['rowid'] in ready
         if reusable and path in previous and previous[path]['oid']==oid:
             previous.pop(path)
         else:
             changed.append((path,oid))
+    db.execute('INSERT OR REPLACE INTO cx_skips VALUES(?,?)',(name,skipped))
     return previous,changed,count
 
 
@@ -117,6 +124,7 @@ def index(db, name, directory, revision, *, guard=None):
             db.execute('DELETE FROM docs WHERE rowid=?',(r['rowid'],))
             db.execute('DELETE FROM files WHERE rowid=?',(r['rowid'],))
         if changed:
+            rules=packs(db,name)
             with subprocess.Popen(['git','--no-replace-objects','-C',str(root),'cat-file','--batch'],
                 env={**{k:v for k,v in os.environ.items() if not k.startswith('GIT_')},'GIT_NO_LAZY_FETCH':'1'},
                 stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
@@ -127,13 +135,11 @@ def index(db, name, directory, revision, *, guard=None):
                     if len(header)!=3 or header[0].decode()!=oid or header[1]!=b'blob':
                         raise ValueError('Объект недоступен')
                     raw = proc.stdout.read(int(header[2]))
-                    body = raw.decode('utf-8','replace')
                     if proc.stdout.read(1)!=b'\n':
                         raise ValueError('Неполный объект')
-                    body = '\n'.join(clean(x)[:500] for x in body.splitlines())
                     rid = db.execute('INSERT INTO files VALUES (?,?,?,?)',
                         (name,path,oid,category(path))).lastrowid
-                    graph.update(db,rid,path,raw)
+                    body=graph.update(db,rid,path,raw,rules.get(suffix(path)))
                     db.execute('INSERT INTO docs(rowid,path,body) VALUES(?,?,?)',(rid,path,body))
         if guard:
             guard()
