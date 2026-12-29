@@ -5,9 +5,9 @@ import os
 import sys
 from contextlib import closing
 from pathlib import Path
-from store import connect, index
-from navigator import call, ACTIONS
-import clients
+from cortex.index.store import connect, index
+from cortex.navigator import call, ACTIONS
+from cortex.integrations import clients
 
 
 def serve(folder):
@@ -143,7 +143,7 @@ if __name__=='__main__':
     follow.add_argument('policy',choices=['enable','disable'])
     follow.add_argument('expected_sha')
     commands.add_parser('import-ci')
-    from process_cli import register
+    from cortex.workflow.process_cli import register
     extra=register(commands)
     commands.add_parser('worker').add_argument('--limit',type=int,default=10)
     dispatch=commands.add_parser('dispatch')
@@ -201,12 +201,13 @@ if __name__=='__main__':
     elif action in extra:
         print(json.dumps(extra[action](folder,name,**args),ensure_ascii=False))
     elif action=='atlas':
-        from local_view import publish
+        from cortex.visualization.local_view import publish
         with closing(connect(folder)) as db:
             print(json.dumps(publish(db,name,**args),ensure_ascii=False))
     elif action=='lesson-review':
-        import learning,store
-        from navigator import notify_panel
+        from cortex.workflow import learning
+        from cortex.index import store
+        from cortex.navigator import notify_panel
         with closing(connect(folder)) as db:
             with db:
                 db.execute('BEGIN IMMEDIATE')
@@ -214,40 +215,40 @@ if __name__=='__main__':
             notify_panel(db,name)
             print(json.dumps(result,ensure_ascii=False))
     elif action=='policy':
-        import behavior
+        from cortex.agents import behavior
         with closing(connect(folder)) as db:
             print(json.dumps(behavior.configure(db,name,**args)))
     elif action=='counters':
-        import client_meter
+        from cortex.agents import client_meter
         with closing(connect(folder)) as db:
             print(json.dumps(client_meter.configure(db,name,args['client'],args['policy'],args['expected_sha'])))
     elif action=='panel':
-        import panel_store
+        from cortex.visualization import panel_store
         with closing(connect(folder)) as db:
             print(json.dumps(panel_store.configure(db,name,args.pop('action_panel'),**args)))
     elif action=='binding':
         import os
-        from continuity import associate
+        from cortex.agents.continuity import associate
         with closing(connect(folder)) as db:
             print(json.dumps(associate(db,name,args['policy'],os.getenv('HERMES_SESSION_ID',''),args['minutes'])))
     elif action=='follow':
-        from continuity import configure
+        from cortex.agents.continuity import configure
         with closing(connect(folder)) as db:
             print(json.dumps(configure(db,name,**args)))
     elif action=='import-ci':
-        from evidence import import_ci
+        from cortex.quality.evidence import import_ci
         with closing(connect(folder)) as db:
             print(json.dumps(import_ci(db,name,sys.stdin.buffer.read(4097))))
     elif action=='dispatch':
-        from dispatcher import dispatch
+        from cortex.agents.dispatcher import dispatch
         print(json.dumps(dispatch(folder,name,**args)))
     elif action=='worker':
-        from workqueue import worker
+        from cortex.agents.workqueue import worker
         print(json.dumps(worker(folder,name,**args)))
     else:
         with closing(connect(folder)) as db:
             result=index(db,name,**args) if action=='index' else call(db,action,name,**args)
             if action=='index':
-                from navigator import notify_panel
+                from cortex.navigator import notify_panel
                 notify_panel(db,name)
             print(json.dumps(result,ensure_ascii=False,separators=(',',':')) if action=='context' else json.dumps(result,ensure_ascii=False,indent=2))

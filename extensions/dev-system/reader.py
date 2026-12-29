@@ -13,7 +13,7 @@ import sys
 if __name__ == '__main__':
     sys.path.append(os.getcwd())
     sys.path.append(str(Path(__file__).resolve().parent))
-    import store
+    from cortex.index import store
 
     def no_git(*args):
         # task_status проверяет дерево, а route иногда проверяет коммит кандидата.
@@ -36,7 +36,7 @@ ITEM = re.compile(r'[RCFQBP][1-9][0-9]{0,5}')
 
 
 def public(value):
-    from store import PRIVATE as restricted
+    from cortex.index.store import PRIVATE as restricted
     return (isinstance(value, str) and ID.fullmatch(value) is not None
             and not restricted.search(value) and not PRIVATE.search(value))
 
@@ -72,7 +72,7 @@ def project_for(db, cwd):
 
 
 def context(db, cwd):
-    import flow
+    from cortex.workflow import flow
     p = project_for(db, cwd)
     if not p:
         return {}
@@ -123,13 +123,13 @@ def costs(db, name, task=''):
     direct = totals(db.execute("""SELECT CASE WHEN json_valid(report) THEN json_extract(report,'$.usage') END
         FROM rounds JOIN work ON work.id=rounds.job_id""" + where, scope), ('input_total', 'output', 'cached'))
     calls, chars = db.execute('SELECT count(*),sum(chars) FROM traffic' + where, scope).fetchone()
-    from continuity import totals as measured_calls
+    from cortex.agents.continuity import totals as measured_calls
     observed=[] if task else measured_calls(db,name)
     groups=[{k:(number(v) if k!='source' else v) for k,v in row.items()} for row in observed]
     saved=None
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reuse_stats'").fetchone():
         saved=number(db.execute('SELECT sum(avoided_chars) FROM reuse_stats'+where,scope).fetchone()[0])
-    from client_meter import sources
+    from cortex.agents.client_meter import sources
     clients=[] if task else [dict(client=r['client'],mode=r['mode'],skipped=number(r['skipped']),
                                 read=number(r['last_read'])) for r in sources(db,name)]
     return dict(closed=closed, opened=opened, direct=direct, reads=calls, chars=number(chars),
@@ -138,7 +138,7 @@ def costs(db, name, task=''):
 
 
 def task_row(db, p, item):
-    import tasks
+    from cortex.workflow import tasks
     board = tasks.load(db, p, item['task'])
     pending = board.summary()['pending']
     activity = item.get('activity') or {}
@@ -150,8 +150,8 @@ def task_row(db, p, item):
 
 
 def detail(db, p, task, part):
-    import flow
-    import tasks
+    from cortex.workflow import flow
+    from cortex.workflow import tasks
     info: dict = tasks.task_status(db, p, task, part)
     if info['status'] in ('not_found', 'journal'):
         return None
@@ -169,7 +169,7 @@ def detail(db, p, task, part):
 
 
 def journal(db, project='', task='', offset=0, part=0):
-    import flow
+    from cortex.workflow import flow
     projects = [r[0] for r in db.execute('SELECT name FROM projects ORDER BY name') if public(r[0])]
     has_products = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='product_ideas'").fetchone()
     phases = ('discovery','scope','compare','prototype','stack','ready','creating','linked')
@@ -259,7 +259,7 @@ def symbol_id(value):
 
 
 def links(db, p, symbol, node):
-    import graph
+    from cortex.index import graph
     args = (p['name'],)
     if not symbol:
         # Только имена определений с распознанными связями, без путей и фрагментов.
@@ -324,7 +324,7 @@ def match_project(rows, roots):
 def panel_identity(db,p,result,view):
     if view not in ('links','quality','knowledge'):
         return
-    import panel_store
+    from cortex.visualization import panel_store
     selected=p['name']
     saved=panel_store.status(db,selected)
     if (saved and saved['sha']==p['sha'] and result['git'].get('head')==result['sha']
@@ -368,7 +368,7 @@ def snapshot(db, view='project', project='', roots='', symbol='', node=0, lookup
     elif view == 'knowledge':
         result['knowledge'] = knowledge(db,p)
     elif view == 'costs':
-        from telemetry import history
+        from cortex.agents.telemetry import history
         result['costs'] = costs(db,selected)
         result['costs']['history'] = history(db,selected)
     elif view == 'reads':

@@ -39,7 +39,7 @@ def _companion(cwd, op, **payload):
     env = {k:os.environ[k] for k in ('SystemRoot','LOCALAPPDATA','APPDATA','PATH','USERPROFILE','HOME') if k in os.environ}
     env.update(GIT_OPTIONAL_LOCKS='0',GIT_NO_LAZY_FETCH='1',GIT_TERMINAL_PROMPT='0',GIT_ALLOW_PROTOCOL='')
     data = json.dumps(dict(cwd=str(cwd),op=op,payload=payload)).encode('ascii')
-    out = subprocess.run([str(python),'-IB',str(ROOT/'companion.py')],cwd=ROOT,env=env,input=data,
+    out = subprocess.run([str(python),'-IB',str(ROOT / 'cortex' / 'integrations' / 'companion.py')],cwd=ROOT,env=env,input=data,
         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,check=True,timeout=4 if op=='turn' else 1.5,
         creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     return json.loads(out.stdout)

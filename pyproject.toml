@@ -17,4 +17,4 @@ dependencies = [
 [project.urls]
 Repository = "https://github.com/Miron2280/cortex"
 Issues = "https://github.com/Miron2280/cortex/issues"
-Documentation = "https://github.com/Miron2280/cortex/blob/main/GUIDE.md"
+Documentation = "https://github.com/Miron2280/cortex/blob/main/docs/guide.md"

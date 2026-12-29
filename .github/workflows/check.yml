@@ -30,9 +30,9 @@ jobs:
           node-version: '24'
       - run: uv sync --locked
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: uv run --locked python build_desktop.py --check
+      - run: uv run --locked python -m scripts.build_desktop --check
       - run: uv run --locked python -m unittest discover -q
-      - run: uv run --locked python smoke.py
-      - run: uv run --locked python smoke_tasks.py
-      - run: uv run --locked python public_snapshot.py ../cortex-review.zip
+      - run: uv run --locked python -m scripts.smoke
+      - run: uv run --locked python -m scripts.smoke_tasks
+      - run: uv run --locked python -m scripts.public_snapshot ../cortex-review.zip
       - run: git diff --exit-code

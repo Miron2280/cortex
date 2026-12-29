@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="896" height="166" viewBox="0 0 896 166" role="img" aria-labelledby="title desc">
+  <title id="title">Cortex</title>
+  <desc id="desc">One path through a code graph: Git to local index to MCP.</desc>
+  <defs>
+    <pattern id="pins" x="0" y="0" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1" fill="#364660"/></pattern>
+    <linearGradient id="shade"><stop stop-color="#101826"/><stop offset="1" stop-color="#101826" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect x="0" width="896" height="166" fill="#101826" rx="17"/>
+  <rect x="335" width="552" height="166" fill="url(#pins)" rx="17"/><rect x="335" width="277" height="166" fill="url(#shade)"/>
+  <g fill="none" stroke="#69E9C0" stroke-width="6" stroke-linecap="round">
+    <path d="M111 51 A42 42 0 1 0 111 115 M101 67 A22 22 0 1 0 101 99"/>
+    <path stroke="#E4F6F2" d="M92 83H119"/><circle cx="122" cy="83" r="5" fill="#E4F6F2" stroke="#E4F6F2"/>
+  </g>
+  <text x="151" y="107" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="76" letter-spacing="-3.5" font-weight="700" fill="#F5FAFD">Cortex</text>
+  <g fill="none" stroke="#465A77" stroke-width="2">
+    <path d="M431 83H501L548 36H615L662 83H791L845 29M501 83L548 130H615L662 83L716 29H799M791 83L845 137M662 83L716 137H768"/>
+    <g fill="#18283E" stroke="#7387A7">
+      <circle cx="548" cy="36" r="5"/><circle cx="615" cy="36" r="5"/><circle cx="548" cy="130" r="5"/><circle cx="615" cy="130" r="5"/>
+      <circle cx="716" cy="29" r="5"/><circle cx="799" cy="29" r="5"/><circle cx="845" cy="29" r="5"/><circle cx="845" cy="137" r="5"/><circle cx="716" cy="137" r="5"/><circle cx="768" cy="137" r="5"/>
+    </g>
+    <path stroke="#69E9C0" stroke-width="3" d="M431 83H501L548 36H615L662 83H791"/>
+    <g fill="#101826" stroke="#69E9C0" stroke-width="3">
+      <circle cx="501" cy="83" r="9"/><circle cx="548" cy="36" r="5"/><circle cx="615" cy="36" r="5"/><circle cx="662" cy="83" r="10"/><circle cx="791" cy="83" r="9"/>
+    </g>
+    <circle cx="662" cy="83" r="17" stroke="#69E9C0" stroke-opacity=".36"/><circle cx="662" cy="83" r="3" fill="#69E9C0" stroke="none"/>
+  </g>
+  <g font-family="Consolas,monospace" font-size="14" font-weight="600" fill="#DEE8F5" text-anchor="middle">
+    <text x="501" y="62">Git</text><text x="662" y="120">Index</text><text x="791" y="62">MCP</text>
+  </g>
+</svg>
