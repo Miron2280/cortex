@@ -1,0 +1,8 @@
+{
+  "name": "dev-system",
+  "version": "2.4.0",
+  "label": "Cortex",
+  "description": "Проект, состояние Git, связи и качество. Только чтение.",
+  "tab": { "hidden": true },
+  "api": "plugin_api.py"
+}

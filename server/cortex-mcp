@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+umask 077
+cd /opt/cortex
+exec /opt/cortex/.venv/bin/python -E -s -B /opt/cortex/dev.py --data /srv/cortex-data serve

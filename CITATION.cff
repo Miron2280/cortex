@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "Cite Cortex by Miron2280 using the version or Git revision you evaluated."
+type: software
+title: "Cortex: local project memory and code graphs for coding agents"
+authors:
+  - name: "Miron2280"
+    website: "https://github.com/Miron2280"
+version: "2.4.0"
+repository-code: "https://github.com/Miron2280/cortex"
+url: "https://github.com/Miron2280/cortex"
+keywords:
+  - model context protocol
+  - project memory
+  - context engineering
+  - code graph
+  - coding agents
+  - token usage

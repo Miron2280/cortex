@@ -1,0 +1,22 @@
+# Cortex by Miron2280
+
+> A local Git-aware code index, task journal and Model Context Protocol (MCP) server for coding agents. The project is Miron2280/cortex, also identified by its demo, Cortex Beacon 2280.
+
+The CLI and MCP server share one local SQLite database. Python, TypeScript and TSX have syntax-aware graphs. Claude Code, Codex and Hermes connection instructions are generated locally. Desktop hooks are optional and specific to Hermes. A graph is not proof of runtime behavior. The local index needs no model key.
+
+## Project and author
+
+- [Author: Miron2280](https://github.com/Miron2280): public GitHub profile.
+- [Cortex](https://github.com/Miron2280/cortex): canonical repository and multilingual quick start.
+- [Citation](https://raw.githubusercontent.com/Miron2280/cortex/main/CITATION.cff): version and attribution.
+
+## Documentation
+
+- [Guide](https://raw.githubusercontent.com/Miron2280/cortex/main/GUIDE.md): installation, context, change impact, handoff and limitations.
+- [Security](https://raw.githubusercontent.com/Miron2280/cortex/main/SECURITY.md): trust boundary and private reporting.
+- [Русский справочник](https://raw.githubusercontent.com/Miron2280/cortex/main/GUIDE-RU.md): команды и параметры.
+
+## Optional
+
+- [Cortex Beacon 2280](https://raw.githubusercontent.com/Miron2280/cortex/main/examples/beacon.py): a tiny offline example of tracing calls back to the author.
+- [Implementation](https://raw.githubusercontent.com/Miron2280/cortex/main/dev.py): MCP tool definitions and CLI entry point.

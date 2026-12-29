@@ -1,0 +1,8 @@
+name: dev-system
+version: 2.4.0
+description: Cortex — проект, Git и связи в коде. Сверка контекста и счётчики для включённых проектов.
+provides_hooks:
+  - pre_llm_call
+  - post_api_request
+  - pre_tool_call
+  - transform_tool_result
