@@ -333,6 +333,8 @@ def context(db,p,task,budget=4000,task_id='',mode='worktree',expected_sha=''):
     add_query(result,header,budget,mode,query,graph,journal)
     add=collector(result,header,budget)
 
+    for note in journal.get('witnesses',[]):
+        add('witnesses',note)
     for item in definitions+candidates:
         add('symbols',{k:item[k] for k in ('path','symbol','start','stop','partial')})
     flow=journal.get('workflow')

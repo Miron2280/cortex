@@ -105,6 +105,10 @@ def build(db,p):
             'FROM refs r JOIN files f ON f.rowid=r.fid WHERE f.project=?',name):
         if path not in a.paths:
             continue
+        if not target:
+            # Never guess an identity from a global name in the static graph.
+            a.issues['name_only']+=1
+            continue
         matches=a.calls.get((target,symbol),set())
         if len(matches)==1:
             a.link(a.owner(path,line),next(iter(matches)),kind,line)
@@ -115,5 +119,7 @@ def build(db,p):
              if path in a.paths and path.endswith(('.py','.ts','.tsx','.js','.jsx','.sql'))]
     for (path,_),raw in zip(objects,blobs(p['root'],[oid for _,oid in objects]),strict=True):
         a.contracts(path,raw.decode('utf-8','replace'))
-    return dict(nodes=a.nodes,edges=sorted(a.edges),issues=dict(a.issues),
+    from cortex.universal.links import depth
+    coverage=depth(db,p)
+    return dict(nodes=a.nodes,edges=sorted(a.edges),issues=dict(a.issues),coverage=coverage,
                 counts=dict(Counter(n['kind'] for n in a.nodes)),basis='Индекс Git. Модуль по каталогу, связи по синтаксису.')

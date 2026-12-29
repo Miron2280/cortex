@@ -8,7 +8,9 @@ from cortex.quality.metrics import measure,warnings
 from cortex.index.overlay import capture
 from cortex.quality.quality import blobs
 from cortex.quality.standards import policy
-from cortex.index.store import clean,git,EXT,category
+from cortex.index.store import clean,git,category
+from cortex.universal.registry import allowed,packs
+from cortex.universal.store import MAX_BYTES,redact
 from cortex.workflow.tasks import require
 
 
@@ -24,7 +26,7 @@ def history(p,path='',count=20):
     return rows
 
 
-def version_files(p,sha):
+def version_files(p,sha,extra=()):
     files={}
     if not sha:
         return files
@@ -33,7 +35,7 @@ def version_files(p,sha):
             continue
         header,k=entry.split('\t',1)
         mode,_,oid,size=header.split()
-        if (mode.startswith('100') and k.rsplit('.',1)[-1] in EXT and int(size)<=600000
+        if (mode.startswith('100') and allowed(k,extra) and int(size)<=MAX_BYTES
                 and len(k)<=300 and permitted(k)):
             files[k]=oid
     return files
@@ -42,15 +44,18 @@ def version_files(p,sha):
 def patch_rows(a,b):
     # Вычислять различия до фильтрации, чтобы не потерять две разные скрытые строки.
     a,b=(raw.replace(b'\r\n',b'\n') for raw in (a,b))
-    raw=list(difflib.unified_diff(a.decode('utf-8','replace').splitlines(keepends=True),
-              b.decode('utf-8','replace').splitlines(keepends=True),fromfile='до',tofile='после',n=3))
+    # Match the raw diff, but identify private blocks across the entire file first.
+    left,right=(raw.decode('utf-8','replace').splitlines(keepends=True) for raw in (a,b))
+    hidden={line for lines in (left,right) for line,checked in zip(lines,redact(''.join(lines)),strict=True)
+            if checked=='[скрыто]'}
+    raw=list(difflib.unified_diff(left,right,fromfile='до',tofile='после',n=3))
     rows=[]
     for x in raw[2:]:
         prefix=x[0]
         if x.startswith('@@'):
             rows.append(x.strip())
         else:
-            visible=clean(x[1:].rstrip('\r\n'))
+            visible='[скрыто]' if x[1:] in hidden else clean(x[1:].rstrip('\r\n'))
             rows.append(prefix+visible[:500]+('…' if len(visible)>500 else ''))
     return rows
 
@@ -65,7 +70,7 @@ def changes(db,p,mode) -> tuple[dict,dict,dict]:
         return dict(mode=mode,base=sha,**meta),current,local
     parents=git(p['root'],'rev-list','--parents','-1',sha).split()
     base=parents[1] if len(parents)>1 else ''
-    old=version_files(p,base)
+    old=version_files(p,base,packs(db,p['name']))
     delta={k:current.get(k) for k in set(old)|set(current) if old.get(k)!=current.get(k)}
     return dict(mode=mode,base=base,head=sha),old,delta
 

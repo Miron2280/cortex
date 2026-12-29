@@ -15,7 +15,7 @@ def blobs(root,oids):
         for oid in oids:
             proc.stdin.write((oid+'\n').encode());proc.stdin.flush()
             head=proc.stdout.readline().split()
-            if len(head)!=3 or head[0].decode()!=oid or head[1]!=b'blob' or int(head[2])>600000:
+            if len(head)!=3 or head[0].decode()!=oid or head[1]!=b'blob' or int(head[2])>4_000_000:
                 raise ValueError('Ожидался доступный объект допустимого размера')
             raw=proc.stdout.read(int(head[2]))
             if proc.stdout.read(1)!=b'\n':
@@ -32,7 +32,7 @@ def quality(db,p,path='',offset=0,*,full=False) -> dict:
         raise ValueError('Нет доступного первого родителя для сравнения')
     base=parents[1]
     files={r['path']:r['oid'] for r in db.execute('SELECT f.path,f.oid FROM files f JOIN parsed g '
-          'ON f.rowid=g.fid WHERE f.project=? AND f.kind=?',(p['name'],'code'))}
+          'ON f.rowid=g.fid WHERE f.project=? AND f.kind=?',(p['name'],'code')) if r['path'].endswith(('.py','.ts','.tsx'))}
     if path and path not in files:
         raise ValueError('Нужен индексированный путь Python/TS/TSX вне тестов')
     old={}

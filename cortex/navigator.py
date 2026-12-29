@@ -67,7 +67,8 @@ def resume(db,p,task='',before=0) -> dict:
         'WHERE project=? AND task=? AND (?=0 OR version<?) ORDER BY version DESC LIMIT 7',
         (p['name'],task,before,before))]
     board=load(db,p,task)
-    return dict(task=task,workflow=board.summary() if board.mode else None,events=items[:6],next_before=items[5]['version'] if len(items)>6 else None,
+    from cortex.universal.witness import hints
+    return dict(**hints(db,p,task),task=task,workflow=board.summary() if board.mode else None,events=items[:6],next_before=items[5]['version'] if len(items)>6 else None,
                 snapshot_changed=bool(items and items[0]['sha']!=p['sha']))
 
 
@@ -119,13 +120,16 @@ from cortex.workflow import checkpoints, mentoring
 from cortex.quality import change_review
 from cortex.agents import reuse
 
-READ={'suggestions':learning.candidates,'connections':learning.connections,'locate':locations.locate,'packet':reuse.bundle,'practice':mentoring.practice,'memory':mentoring.history,'review':change_review.review,
+from cortex.universal import links,witness
+
+READ={'depth':links.depth,'facts':links.facts,'bridge':links.bridge,'recheck':witness.recheck,
+      'suggestions':learning.candidates,'connections':learning.connections,'locate':locations.locate,'packet':reuse.bundle,'practice':mentoring.practice,'memory':mentoring.history,'review':change_review.review,
       'checkpoint':checkpoints.checkpoint,'economy':continuity.economy,'map':engineering.neighborhood,'handover':engineering.continuity,
       'retrospective':engineering.retrospective,'pyrefs':pyrefs.references,'contracts':footprints.contracts,'efficiency':efficiency.compare,
       'probe':runtime_probe.last,'delivery':delivery.prepare,'sources':source_lookup.results,'bundle':assembly.bundle,'artifact':assembly.artifact,'deployment':gitlab_ci.deployment,'discover':discovery.discover,'gitlab':gitlab_ci.observation,'flow':flow.route,'inbox':flow.dashboard,'preview':flow.preview,'trace':developer.trace,
       'candidate':handoff.candidate,'runs':runs.history,'comparisons':research.comparisons,'owner':research.owner,'debt_history':debt.history,'coverage':evidence.coverage,'pipeline':evidence.pipeline,'debt':debt.report,'study':studies.study,'links':studies.links,
       'references':semantic.references,'jobs':workqueue.jobs,'queue':workqueue.status}
-WRITE={'receipt':client_meter.receipt,'start':flow.start,'assign':flow.assign,'stop_run':runs.stop,'scan':debt.scan,'triage':debt.triage,'save_study':studies.save,'link':studies.link,
+WRITE={'pin_scope':witness.pin,'receipt':client_meter.receipt,'start':flow.start,'assign':flow.assign,'stop_run':runs.stop,'scan':debt.scan,'triage':debt.triage,'save_study':studies.save,'link':studies.link,
        'enqueue':workqueue.enqueue,'cancel':workqueue.cancel}
 
 
@@ -149,7 +153,7 @@ ACTIONS = {'workbench':dispatch,'usage':usage,'quality':quality,'task_status':ta
 def read_head(db,name,action,kwargs):
     # Явные снимки и записи никогда не переназначаются на другой коммит.
     auto = action in ('context','search','inspect','impact','quality') and kwargs.get('mode')!='snapshot'
-    if action=='workbench' and kwargs.get('operation') in ('map','contracts','pyrefs','review','checkpoint','packet','locate'):
+    if action=='workbench' and kwargs.get('operation') in ('map','contracts','pyrefs','review','checkpoint','packet','locate','recheck','depth','facts','bridge'):
         auto=True
     return continuity.ensure(db,name) if auto else None
 

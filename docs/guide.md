@@ -26,7 +26,7 @@ uv run --locked python dev.py --project cortex-demo context next_action --budget
 | Estimate change impact | `impact` gives one hop. For a wider view use the MCP `workbench` operation `map`. Use a path to disambiguate duplicate definitions. Dynamic calls and generated code may not be represented. |
 | Read a range | CLI `inspect` corresponds to MCP `inspect_file`. Start at line 1 or higher; request at most 30 lines per call. |
 | Work with edits | A mismatching worktree can block context. Recheck the root and SHA. Use `--mode overlay` for local edits or `--mode snapshot` for committed history. Never reset someone else's tree to make a check green. |
-| Analyse TypeScript | Run `npm ci --ignore-scripts` for the optional compiler-based pass. Syntax parsing uses Tree-sitter for Python, TypeScript and TSX. Other [allowed extensions](../cortex/index/store.py) need not have a call graph. |
+| Analyse TypeScript | Run `npm ci --ignore-scripts` for the optional compiler-based pass. Other languages have varying levels of [static analysis and task-scoped replay](universal.md). |
 
 ### Trace the beacon
 

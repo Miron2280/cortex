@@ -16,27 +16,17 @@ CREATE TABLE IF NOT EXISTS clones(fid INTEGER, symbol TEXT, line INTEGER, digest
 CREATE INDEX IF NOT EXISTS by_hash ON clones(digest);
 CREATE INDEX IF NOT EXISTS clone_file ON clones(fid);
 """
-VERSION = 3
+VERSION = 4
 
 
 def discard(db, fid):
-    for table in ('parsed','symbols','refs','clones'):
+    for table in ('parsed','symbols','refs','clones','cx_edges','cx_analysis'):
         db.execute(f'DELETE FROM {table} WHERE fid=?',(fid,))
 
 
-def update(db,fid,path,raw):
-    from cortex.index.symbols import GRAMMARS,parse
-    if path.rsplit('.',1)[-1] not in GRAMMARS:
-        return
-    defs,refs,partial=parse(path,raw)
-    if path.endswith('.py'):
-        from cortex.quality.metrics import fingerprints
-        clones,failed=fingerprints(raw)
-        partial=partial or failed
-        db.executemany('INSERT INTO clones VALUES(?,?,?,?)',[(fid,*c) for c in clones])
-    db.executemany('INSERT INTO symbols VALUES(?,?,?,?)',[(fid,*s) for s in defs])
-    db.executemany('INSERT INTO refs VALUES(?,?,?,?,?,?,?)',[(fid,*r) for r in refs])
-    db.execute('INSERT INTO parsed VALUES(?,?,?)',(fid,VERSION,int(partial)))
+def update(db,fid,path,raw,pack=None):
+    from cortex.universal.store import index_file
+    return index_file(db,fid,path,raw,pack)
 
 
 def neighbors(db,project,definition,direction):
@@ -64,6 +54,8 @@ def neighbors(db,project,definition,direction):
         definition[label]=results[:8]
         if len(results)>8:
             definition[label+'_more']=True
+    from cortex.universal.links import enrich
+    enrich(db,project,definition,direction)
     definition.pop('fid')
     return definition
 

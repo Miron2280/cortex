@@ -69,7 +69,7 @@ def bindings(path, node):
             yield alias, module_path(path,original), ''
 
 
-def parse(path, raw):
+def parse(path, raw, unbound=None):
     ext = path.rsplit('.',1)[-1]
     lang, query = grammar(ext)
     root = ts.Parser(lang).parse(raw).root_node
@@ -115,6 +115,8 @@ def parse(path, raw):
             elif not prefix and value in local_symbols:
                 target, symbol = path,value
             else:
+                if kind=='call' and unbound is not None:
+                    unbound.append((owner,node.start_point.row+1,value))
                 continue
             if symbol:
                 refs.add((owner,first,node.start_point.row+1,kind,target,symbol))
