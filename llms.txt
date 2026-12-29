@@ -12,9 +12,11 @@ The CLI and MCP server share one local SQLite database. Python, TypeScript and T
 
 ## Documentation
 
-- [Guide](https://raw.githubusercontent.com/Miron2280/cortex/main/GUIDE.md): installation, context, change impact, handoff and limitations.
-- [Security](https://raw.githubusercontent.com/Miron2280/cortex/main/SECURITY.md): trust boundary and private reporting.
-- [Русский справочник](https://raw.githubusercontent.com/Miron2280/cortex/main/GUIDE-RU.md): команды и параметры.
+- [Architecture](https://raw.githubusercontent.com/Miron2280/cortex/main/docs/architecture.md): data flow, entry points and local graph export.
+- [Code map](https://raw.githubusercontent.com/Miron2280/cortex/main/cortex/README.md): which package owns each feature.
+- [Guide](https://raw.githubusercontent.com/Miron2280/cortex/main/docs/guide.md): installation, context, change impact, handoff and limitations.
+- [Security](https://raw.githubusercontent.com/Miron2280/cortex/main/.github/SECURITY.md): trust boundary and private reporting.
+- [Русский справочник](https://raw.githubusercontent.com/Miron2280/cortex/main/docs/ru/guide.md): команды и параметры.
 
 ## Optional
 

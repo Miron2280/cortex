@@ -3,6 +3,7 @@
 *.js text eol=lf
 *.cjs text eol=lf
 *.md text eol=lf
+*.svg text eol=lf
 *.txt text eol=lf
 *.cff text eol=lf
 *.yml text eol=lf

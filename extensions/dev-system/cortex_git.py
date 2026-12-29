@@ -7,7 +7,7 @@ import stat
 import struct
 import time
 
-import store
+from cortex.index import store
 
 OID = re.compile(r'[a-f0-9]{40}(?:[a-f0-9]{24})?')
 REF = re.compile(r'refs/heads/([\w.-]+(?:/[\w.-]+){0,7})')
