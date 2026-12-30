@@ -104,7 +104,8 @@ def changes(db,name,root,sha):
     return previous,changed,count
 
 
-def index(db, name, directory, revision, *, guard=None):
+def index(db, name, directory, revision, *, guard=None, initialize=None):
+    """An optional first-registration initializer shares the snapshot transaction."""
     if not re.fullmatch('[a-zA-Z0-9_-]{1,60}', name):
         raise ValueError('Некорректное имя проекта')
     root = Path(directory).resolve(strict=True)
@@ -118,6 +119,8 @@ def index(db, name, directory, revision, *, guard=None):
         if guard:
             guard()
         current = db.execute('SELECT root FROM projects WHERE name=?',(name,)).fetchone()
+        if initialize is not None and current:
+            raise ValueError('Проект уже зарегистрирован')
         if current and Path(current[0]) != root:
             raise ValueError('Это имя уже занято другим проектом')
         previous,changed,count=changes(db,name,root,sha)
@@ -152,4 +155,6 @@ def index(db, name, directory, revision, *, guard=None):
             if sha!=git(root,'rev-parse','--verify','HEAD'):
                 raise ValueError('Отключите follow перед закреплением исторического SHA')
         db.execute('INSERT OR REPLACE INTO projects VALUES(?,?,?)',(name,str(root),sha))
+        if initialize is not None:
+            initialize()
     return dict(project=name,sha=sha,files=count,reindexed=len(changed))

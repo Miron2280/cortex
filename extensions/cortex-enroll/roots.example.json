@@ -1,0 +1,6 @@
+{
+  "trees": ["work"],
+  "direct": ["projects"],
+  "exclude": ["work/archive"],
+  "panel": false
+}
