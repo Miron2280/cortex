@@ -111,7 +111,24 @@ def write(db, p, sha, request):
     return {"provider": provider, "count": len(items), "checked": now, "state": state}
 
 
-def snapshots(db, project):
+def _compatible(row, scope):
+    from cortex.business.vocabulary import classify
+
+    if not scope:
+        return True
+    hit = classify(row["name"], row["location"])
+    actual = set(hit[1]) if hit else set()
+    if row["role"] == "plan":
+        actual.add("plan")
+    requested = set(scope.split("_"))
+    for group in ({"fact", "norm", "plan"}, {"percent", "rub"}, {"fbo", "fbs"}):
+        left, right = requested & group, actual & group
+        if left and right and left != right:
+            return False
+    return True
+
+
+def snapshots(db, project, pairs):
     out = {}
     for provider, state, body in db.execute(
         "SELECT provider,state,body FROM biz_feed WHERE project=?", (project,)
@@ -119,12 +136,16 @@ def snapshots(db, project):
         grouped = {}
         for row in json.loads(body):
             grouped.setdefault(row["concept"], []).append(row)
-        for key, rows in grouped.items():
-            out.setdefault(key, {})[provider] = digest([state, rows])
+        for key, scope in pairs:
+            matching = [r for r in grouped.get(key, []) if _compatible(r, scope)]
+            if matching:
+                out.setdefault((key, scope), {})[provider] = digest(
+                    [state, sorted(map(pack, matching))]
+                )
     return out
 
 
-def related(db, project, concept="", *, offset=0):
+def related(db, project, concept="", *, scope="", offset=0):
     rows = []
     checks = []
     for provider, revision, checked, state, body in db.execute(
@@ -141,7 +162,7 @@ def related(db, project, concept="", *, offset=0):
             }
         )
         for item in json.loads(body):
-            if not concept or item["concept"] == concept:
+            if (not concept or item["concept"] == concept) and _compatible(item, scope):
                 rows.append(dict(item, provider=provider))
     # Keep both providers on the first page even when one has many columns.
     rows.sort(

@@ -148,57 +148,67 @@ def _latest(db, project):
     }
 
 
+def _unavailable(db, project):
+    # A failed worker retains the previous source rows but withdraws their live stamp.
+    result = set()
+    for path, name in db.execute(
+        "SELECT s.path,s.name FROM biz_source s JOIN biz_gap g ON g.project=s.project "
+        "AND g.path=s.path WHERE s.project=? AND g.issue='parse_failed'",
+        (project,),
+    ):
+        hit = classify(name, path)
+        if hit and eligible(path):
+            result.add((hit[0], _scope(path, hit[1])))
+    return result
+
+
 def refresh(db, project, sha):
     """In the index transaction only. An overlay works on a private SQLite copy."""
+    from cortex.business.feeds import snapshots
+
     by_key = defaultdict(list)
-    overflow = set()
+    overflow = {}
     for pair, source in _sources(db, project):
         if len(by_key[pair]) < 32:
             by_key[pair].append(source)
         else:
-            overflow.add(pair)
-    from cortex.business.feeds import snapshots
-
-    pointers = snapshots(db, project)
+            # Fold the entire sorted tail, even though only the first 32 fit on the card.
+            overflow[pair] = digest([overflow.get(pair), source])
+    pointers = snapshots(db, project, by_key)
     previous = _latest(db, project)
-    for pair in sorted(set(previous) | set(by_key)):
+    for pair in sorted((set(previous) | set(by_key)) - _unavailable(db, project)):
         revision, kind, before, raw, _ = previous.get(pair, (0, "", "", "", ""))
         if pair in by_key:
             card = _describe(*pair, by_key[pair], pair in overflow)
-            card["external_versions"] = pointers.get(pair[0], {})
-            if (
-                revision
-                and json.loads(raw).get("external_versions", {})
-                != card["external_versions"]
-            ):
-                event_reason = "external_change"
-            else:
-                event_reason = "source_change"
+            if pair in overflow:
+                card["tail_digest"] = overflow[pair]
+            card["external_versions"] = pointers.get(pair, {})
             after = digest(card)
             if before == after and kind != "removed":
                 continue
-            event = event_reason if revision else "discovered"
-        else:
-            if kind == "removed" or (
-                kind == "reviewed" and not json.loads(raw)["sources"]
+            if not revision:
+                event = "discovered"
+            elif (
+                json.loads(raw).get("external_versions", {})
+                != card["external_versions"]
             ):
-                continue
+                event = "external_change"
+            else:
+                event = "source_change"
+        else:
             card = json.loads(raw)
+            if not card["sources"]:
+                continue
+            card.pop("reviewed", None)
+            card.pop("tail_digest", None)
             card.update(
                 sources=[],
                 status="INCOMPLETE",
                 reasons=["source_missing"],
                 variations=0,
+                limited=False,
+                external_versions={},
             )
-            card["external_versions"] = pointers.get(pair[0], {})
-            if (
-                revision
-                and json.loads(raw).get("external_versions", {})
-                != card["external_versions"]
-            ):
-                event_reason = "external_change"
-            else:
-                event_reason = "source_change"
             after = digest(card)
             event = "removed"
         db.execute(
@@ -209,6 +219,7 @@ def refresh(db, project, sha):
 
 
 def _current(db, project):
+    unavailable = _unavailable(db, project)
     active = {
         (path, name, line, provider, oid)
         for path, name, line, provider, oid in db.execute(
@@ -218,9 +229,13 @@ def _current(db, project):
     }
     for pair, (rev, kind, fp, raw, sha) in sorted(_latest(db, project).items()):
         card = json.loads(raw)
-        if kind != "removed" and any(
-            (s["path"], s["name"], s["line"], s["provider"], s["blob"]) not in active
-            for s in card["sources"]
+        if pair in unavailable or (
+            kind != "removed"
+            and any(
+                (s["path"], s["name"], s["line"], s["provider"], s["blob"])
+                not in active
+                for s in card["sources"]
+            )
         ):
             card.update(status="INCOMPLETE", sources=[], reasons=["reindex_required"])
         if kind in ("source_change", "external_change"):
@@ -306,7 +321,7 @@ def report(db, p, concept="", scope="", path="", only_open=False, offset=0) -> d
         if scope:
             if scope == c["scope"]:
                 c["possible_uses"] = _usage(db, p["name"], c)
-                c["external"] = related(db, p["name"], c["concept"])
+                c["external"] = related(db, p["name"], c["concept"], scope=c["scope"])
                 c["depends_on"] = [
                     {"concept": k, "scope": v}
                     for (k, v) in _latest(db, p["name"])
@@ -361,9 +376,8 @@ def hints(db, p, question="", path="", paths=()):
             wanted.intersection([c["concept"]]) or files.intersection(paths)
         ):
             continue
-        if (
-            not (question or path or files.intersection(paths))
-            or c["event"] == "reviewed"
+        if not (question or path or files.intersection(paths)) or (
+            c["event"] == "reviewed" and not c["reasons"]
         ):
             continue
         matches.append(

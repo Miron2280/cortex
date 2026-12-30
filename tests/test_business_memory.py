@@ -118,6 +118,141 @@ class Automatic(RepoCase):
         self.assertIn("grade2", message)
         self.assertNotIn("price - fee", message)
 
+    def test_digest_beyond_preview(self):
+        self.commit_files(
+            **{f"f{i:02}.py": "margin = price - fee\n" for i in range(1, 34)}
+        )
+        kw = {"concept": "margin", "scope": "general"}
+        c = self.invoke("cards", **kw)
+        self.assertTrue(c["limited"])
+        self.assertEqual(len(c["sources"]), 32)
+        with self.db:
+            memory.review(
+                self.db,
+                self.p,
+                self.sha,
+                "margin",
+                "general",
+                c["revision"],
+                "Owner",
+                "Reviewed full index",
+            )
+        self.commit_files(**{"f33.py": "margin = price + fee\n"})
+        changed = self.invoke("cards", **kw)
+        self.assertNotEqual(c["fingerprint"], changed["fingerprint"])
+        self.assertIn("source_change", changed["reasons"])
+        self.assertNotIn("reviewed", changed)
+        self.assertTrue(memory.hints(self.db, self.p, question="margin"))
+
+    def test_unavailable_then_removed(self):
+        from unittest.mock import patch
+
+        self.commit_files(**{"calc.py": "margin = price - fee\n"})
+        kw = {"concept": "margin", "scope": "general"}
+        with self.db:
+            memory.review(
+                self.db, self.p, self.sha, "margin", "general", 1, "Owner", "Recognized"
+            )
+        with patch(
+            "cortex.universal.worker.discover_masked",
+            return_value=([], ["parse_failed"]),
+        ):
+            self.commit_files(**{"calc.py": "margin = price + fee\n"})
+        interim = self.invoke("cards", **kw)
+        self.assertNotIn("source_missing", interim["reasons"])
+        self.assertEqual(interim["status"], "INCOMPLETE")
+        self.assertEqual(interim["sources"], [])
+        self.assertTrue(memory.hints(self.db, self.p, question="margin"))
+        self.refresh()
+        self.assertEqual(
+            [x["event"] for x in self.invoke("debt_history", **kw)["items"]],
+            ["source_change", "reviewed", "discovered"],
+        )
+        with self.db:
+            memory.review(
+                self.db,
+                self.p,
+                self.sha,
+                "margin",
+                "general",
+                3,
+                "Owner",
+                "Recognized revision",
+            )
+        self.commit_files(**{"calc.py": None})
+        gone = self.invoke("cards", **kw)
+        self.assertEqual(gone["event"], "removed")
+        self.assertNotIn("reviewed", gone)
+        self.assertEqual(
+            self.invoke("debt_history", **kw)["items"][1]["card"]["reviewed"]["owner"],
+            "Owner",
+        )
+
+    def test_feed_scopes(self):
+        from cortex.business.catalog import digest
+
+        def send(suffix):
+            prev = self.db.execute(
+                "SELECT revision,body,state,checked FROM biz_feed WHERE project='demo' AND provider='clickhouse'"
+            ).fetchone()
+            rows = columns(
+                [
+                    ("finance", "rates", "gp_grade2_fact"),
+                    ("finance", "norms_" + suffix, "gp_grade2_norm"),
+                    ("finance", "plans", "gp_grade2_plan"),
+                ]
+            )
+            with self.db:
+                feeds.write(
+                    self.db,
+                    self.p,
+                    self.sha,
+                    {
+                        "provider": "clickhouse",
+                        "previous": digest(list(prev)) if prev else "",
+                        "revision": suffix,
+                        "items": rows,
+                        "state": "partial",
+                    },
+                )
+
+        send("a")
+        self.assertEqual(
+            [x["name"] for x in self.details()["external"]["items"]], ["gp_grade2_fact"]
+        )
+        for scope in ("general_wb_fact", "general_wb_norm"):
+            with self.db:
+                memory.review(
+                    self.db,
+                    self.p,
+                    self.sha,
+                    "grade2",
+                    scope,
+                    2,
+                    "Owner",
+                    "Checked source",
+                )
+        send("b")
+        self.assertEqual(self.details()["revision"], 3)
+        norm = self.invoke("cards", concept="grade2", scope="general_wb_norm")
+        self.assertEqual(norm["event"], "external_change")
+        self.assertEqual(
+            [s["location"] for s in norm["external"]["items"]], ["finance.norms_b"]
+        )
+        self.assertEqual(self.invoke("external", concept="grade2")["total"], 3)
+
+    def test_totals_do_not_truncate(self):
+        for gap in ("\n\n ", "\n\t \n", "\n" * 14):
+            text = (
+                'Ресурс ("Грейд 1") = 0\nРесурс = Сумма(Выручка)'
+                + gap
+                + "- Сумма(Комиссия)"
+            )
+            hit = report_schema("Report", text)[0]
+            self.assertNotEqual(hit.get("expression"), "sum(Выручка)")
+            if "expression" in hit:
+                self.assertEqual(hit["expression"], "sum(Выручка) - sum(Комиссия)")
+
     def test_external(self):
         rows = columns(
             [("finance", "rollup", "gp_grade2"), ("logs", "grid", "px_width")]

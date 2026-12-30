@@ -65,22 +65,23 @@ def report_schema(location, text):
             if not m or len(m[1]) > 350:
                 continue
             parts = [m[1]]
-            for extra in rows[i + 1 : i + 10]:
-                if (
-                    not extra.startswith((" ", "\t"))
-                    or not extra.strip()
-                    or "=" in extra
-                ):
+            # Blank lines do not delimit a total. End only at another assignment or EOF.
+            uncertain = False
+            for j in range(i + 1, len(rows)):
+                extra = rows[j].strip()
+                if not extra:
+                    continue
+                if re.match(r"^\w+\s*=", rows[j]):
                     break
-                parts.append(extra.strip())
+                if len(parts) >= 10 or not extra.startswith(("+", "-", "*", "/")):
+                    uncertain = True
+                    break
+                parts.append(extra)
             expr = " ".join(parts)
             if not re.search(r"(?i)сумма\s*\(", expr):
                 continue
             ref.update(line=i + 1, role="conditional")
-            # Never keep an executable prefix of a longer expression.
-            if i + len(parts) < len(rows) and re.match(
-                r"^\s*([+\-*/]|\s+\S)", rows[i + len(parts)]
-            ):
+            if uncertain:
                 continue
             try:
                 parsed = compile_formula(expr)
