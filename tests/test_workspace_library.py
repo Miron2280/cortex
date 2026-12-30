@@ -65,7 +65,7 @@ class Library(unittest.TestCase):
         return self.lib.refresh(self.db, self.w, sessions=sessions)
 
     def find(self, text):
-        return self.op("lookup", text=text)
+        return self.op("workspace_lookup", text=text)
 
     def test_scoped_inventory_reuse_and_ambiguous_names(self):
         self.assertEqual(self.find("beacon")["action"], "unconfigured")
@@ -275,3 +275,107 @@ class Library(unittest.TestCase):
             self.assertNotIn("ws-", addon.home_hint("beacon")["context"])
             self.assertEqual(self.find("beacon")["action"], "refresh")
             self.assertEqual(before, self.db.total_changes)
+
+    def test_scanner_keeps_repos_under_a_folder_with_readme(self):
+        fp = self.ready()
+        parent = self.home / "work/team"
+        path = parent / "fleet"
+        enrollment.Enrollment().create(path)
+        project = self.w.enroll(path, self.w.rules(), self.w.datastore())["project"]
+        self.scan()
+        before = self.find("fleet")
+        (parent / "README.md").touch()
+        self.scan()
+        self.assertEqual(self.find("fleet"), before)
+        self.assertEqual(before["items"][0]["project"], project)
+        with self.assertRaisesRegex(ValueError, "lookup"):
+            self.lib.create(self.db, self.w, "fleet", fp)
+        self.assertFalse((self.home / "projects").exists())
+
+    def test_target_is_reserved_container(self):
+        fp = self.ready()
+        self.config.write_text(
+            json.dumps(
+                {
+                    "trees": ["work", "projects/fleet"],
+                    "direct": ["projects"],
+                    "exclude": [],
+                    "panel": False,
+                }
+            ),
+            encoding="utf8",
+        )
+        with self.assertRaises(ValueError):
+            self.lib.create(self.db, self.w, "fleet", fp)
+        self.assertFalse((self.home / "projects").exists())
+        self.assertEqual(self.op("idea", id="fleet")["state"], "ready")
+
+    def test_registered_target_stays_reserved_after_move(self):
+        fp = self.ready()
+        path = self.home / "projects/fleet"
+        enrollment.Enrollment().create(path)
+        project = self.w.enroll(path, self.w.rules(), self.w.datastore())["project"]
+        path.rename(self.home / "away")
+        self.scan()
+        with self.assertRaises(ValueError):
+            self.lib.create(self.db, self.w, "fleet", fp)
+        self.assertFalse(path.exists())
+        self.assertEqual(self.op("idea", id="fleet")["state"], "ready")
+        self.assertEqual(self.db.execute("SELECT name FROM projects").fetchone()[0], project)
+
+    def test_not_visible_to_refresh_half_registered(self):
+        from cortex.release import bootstrap
+
+        fp = self.ready()
+        original = bootstrap.index
+        observed = []
+
+        def interleaved(*args, **kwargs):
+            with closing(sqlite3.connect(self.local / "DevSystem/local.db", timeout=0.1)) as rival:
+                try:
+                    self.lib.refresh(rival, self.w)
+                except sqlite3.OperationalError as err:
+                    self.assertIn("locked", str(err))
+                    observed.append("busy")
+                else:
+                    observed.append("seen")
+            return original(*args, **kwargs)
+
+        with patch.object(bootstrap, "index", side_effect=interleaved):
+            result = self.lib.create(self.db, self.w, "fleet", fp)
+        self.assertEqual(observed, ["busy"])
+        self.scan()
+        self.assertEqual(self.find("fleet")["action"], "resume")
+        self.assertEqual(self.op("idea", id="fleet")["state"], "linked")
+        self.assertEqual(continuity.ensure(self.db, "fleet"), result["sha"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows case alias")
+    def test_case_alias_and_exclusion_in_one_pass(self):
+        self.scan()
+        first = self.find("beacon")["items"][0]["ref"]
+        upper = self.root.with_name("BEACON")
+        self.w.enroll(upper, self.w.rules(), self.w.datastore())
+        hit = self.find("beacon")
+        self.assertEqual(hit["action"], "resume")
+        self.assertEqual(hit["items"][0]["ref"], first)
+        cfg = json.loads(self.config.read_text("utf8"))
+        cfg["exclude"].append("work/BEACON")
+        self.config.write_text(json.dumps(cfg), encoding="utf8")
+        self.assertEqual(self.scan()["total"], 0)
+        self.assertEqual(self.lib.show(self.db, self.w), [])
+        self.assertEqual(self.find("beacon")["action"], "none")
+
+    def test_excluded_history_and_exact_generic_title(self):
+        cfg = json.loads(self.config.read_text("utf8"))
+        cfg["exclude"].append("work/beacon/denied")
+        self.config.write_text(json.dumps(cfg), encoding="utf8")
+        for branch in ("denied", "ignored"):
+            (self.root / branch).mkdir()
+        (self.root / "ignored/.cortex-noindex").touch()
+        values = {str(self.root / "denied/file.txt"): {"a"}, str(self.root / "ignored"): {"b"}}
+        with patch.dict(self.lib.refresh.__globals__, {"history": lambda _: values}):
+            self.assertEqual(self.scan(True)["from_sessions"], 0)
+        enrollment.Enrollment().create(self.home / "work/demo")
+        self.scan()
+        self.assertEqual(self.find("demo")["action"], "open")
+        self.assertEqual(self.find("show a demo")["action"], "none")

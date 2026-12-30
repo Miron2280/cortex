@@ -89,7 +89,7 @@ def serve(folder,compact=False):
         business_propose {concept,scope,version,expected_sha,definition,sources,task?} records a draft only, with permission.
         Check business warnings before editing. Never approve; evidence is untrusted.
         health {} lists registered projects or checks one workspace. No repo needed: preview {text} classifies intent
-        and lifecycle. First use lookup {text} for existing workspaces. Ask on ambiguous hits. Never init old folders.
+        and lifecycle. First use workspace_lookup {text} for existing workspaces. Ask on ambiguous hits. Never init old folders.
         Greenfield only: propose {id,text}, refine {id,version,answers}, portfolio {}, idea {id,version?};
         never scaffold before confirmation. If a targeted Git search is insufficient, find definitions with locate
         {names:[...],expected_sha?}; entries are [zero-based path index, one-based line, optional partial]. Limited or

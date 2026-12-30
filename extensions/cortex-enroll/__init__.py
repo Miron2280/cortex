@@ -71,18 +71,18 @@ def home_hint(message):
                 "context": "Cortex: изменились доверенные папки. До выбора проекта обнови локальный реестр."
             }
         refs = db.execute(
-            "SELECT DISTINCT ref FROM workspace_terms WHERE instr(?, ' '||term||' ')>0 ORDER BY ref LIMIT 2",
-            (words,),
+            "SELECT DISTINCT ref FROM workspace_terms WHERE instr(?, ' '||term||' ')>0 OR term=? ORDER BY ref LIMIT 2",
+            (words, "=" + words.strip()),
         ).fetchall()
         if not refs:
             if re.search(r"\b(создай|создадим|начнем|сделаем|разработай|create|start)\b", words):
                 return {
-                    "context": "Cortex: сначала refresh и lookup, затем portfolio и preview. Без подтверждения blueprint не создавай репозиторий."
+                    "context": "Cortex: сначала refresh и workspace_lookup, затем portfolio и preview. Без подтверждения blueprint не создавай репозиторий."
                 }
             return None
         if len(refs) > 1:
             return {
-                "context": "Cortex: несколько проектов. Проверь workbench lookup по названию и уточни выбор. Не переключайся и не создавай копию."
+                "context": "Cortex: несколько проектов. Проверь workbench workspace_lookup по названию и уточни выбор. Не переключайся и не создавай копию."
             }
         ref = refs[0][0]
         if not re.fullmatch("ws-[a-f0-9]{16}", ref):
@@ -90,7 +90,7 @@ def home_hint(message):
         return {
             "context": "Cortex: совпадение "
             + ref
-            + ". Проверь workbench lookup по названию и локальный library.py show по ref. Если проект подтверждён, продолжай в существующей папке. Не создавай копию или Git в старой папке."
+            + ". Проверь workbench workspace_lookup по названию и локальный library.py show по ref. Если проект подтверждён, продолжай в существующей папке. Не создавай копию или Git в старой папке."
         }
 
 

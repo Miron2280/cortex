@@ -48,42 +48,54 @@ def identity(path):
     return stamp
 
 
-def record(db, root, kind, label, summary, aliases, sessions=0):
+def by_root(db, root):
+    # Path equality uses the platform's normalization; SQLite NOCASE is ASCII only.
+    return next(
+        (
+            (ref, stamp)
+            for ref, folder, stamp in db.execute(
+                "SELECT ref,root,stamp FROM workspace_catalog ORDER BY ref"
+            )
+            if Path(folder) == root
+        ),
+        None,
+    )
+
+
+def available(db, target):
+    check(not any(Path(folder) == target for (folder,) in db.execute("SELECT root FROM projects")))
+
+
+def record(db, root, kind, label, summary, aliases, sessions=0, *, previous=None):
     stamp = identity(root)
     check(stamp and kind in ("git", "files"))
-    old = db.execute(
-        "SELECT ref,stamp FROM workspace_catalog WHERE root=?", (str(root),)
-    ).fetchone()
+    old = previous.get(root) if previous is not None else by_root(db, root)
     if old:
         check(old[1] == stamp or (old[1].count(":") == 1 and stamp.startswith(old[1] + ":")))
     ref = old[0] if old else "ws-" + secrets.token_hex(8)
     db.execute(
-        "INSERT INTO workspace_catalog VALUES(?,?,?,?,?,?,?) ON CONFLICT(root) DO UPDATE SET "
+        "INSERT INTO workspace_catalog VALUES(?,?,?,?,?,?,?) ON CONFLICT(ref) DO UPDATE SET root=excluded.root,"
         "stamp=excluded.stamp,kind=excluded.kind,label=excluded.label,summary=excluded.summary,sessions=excluded.sessions",
         (ref, str(root), stamp, kind, label, summary, sessions),
     )
     db.execute("DELETE FROM workspace_terms WHERE ref=?", (ref,))
+    generic = {
+        "project",
+        "repo",
+        "work",
+        "app",
+        "src",
+        "test",
+        "demo",
+        "dev",
+        "проект",
+        "приложение",
+        "игра",
+    }
     terms = {clean_words(word) for word in (root.name, label, *aliases)}
     db.executemany(
         "INSERT INTO workspace_terms VALUES(?,?)",
-        [
-            (t, ref)
-            for t in sorted(terms)
-            if 2 <= len(t) <= 96
-            and t
-            not in (
-                "project",
-                "repo",
-                "work",
-                "app",
-                "src",
-                "test",
-                "demo",
-                "проект",
-                "приложение",
-                "игра",
-            )
-        ],
+        [(("=" + t if t in generic else t), ref) for t in sorted(terms) if 2 <= len(t) <= 96],
     )
     return ref
 
@@ -118,9 +130,7 @@ def enrolled(db, root, name):
     # Called inside the same transaction as the first snapshot. Never rewrite a curated entry.
     if not enabled(db) or not current(db):
         return
-    row = db.execute(
-        "SELECT ref,stamp FROM workspace_catalog WHERE root=?", (str(root),)
-    ).fetchone()
+    row = by_root(db, root)
     if row:
         stamp = identity(root)
         check(row[1] == stamp or (row[1].count(":") == 1 and stamp.startswith(row[1] + ":")))
@@ -159,7 +169,7 @@ def describe(db, ref):
     return result
 
 
-def lookup(db, text):
+def lookup(db, text=""):
     if not isinstance(text, str) or not text.strip() or len(text) > 3000:
         raise ValueError("Нужно короткое название проекта")
     if not enabled(db):
@@ -168,8 +178,8 @@ def lookup(db, text):
         return {"action": "refresh", "items": []}
     words = " " + clean_words(text) + " "
     refs = db.execute(
-        "SELECT DISTINCT ref FROM workspace_terms WHERE instr(?, ' '||term||' ')>0 ORDER BY ref LIMIT 11",
-        (words,),
+        "SELECT DISTINCT ref FROM workspace_terms WHERE instr(?, ' '||term||' ')>0 OR term=? ORDER BY ref LIMIT 11",
+        (words, "=" + words.strip()),
     ).fetchall()
     items = [describe(db, r[0]) for r in refs[:10]]
     action = "none" if not items else "ask" if len(items) > 1 else items[0]["action"]
@@ -187,5 +197,5 @@ def unique(db, key, text):
     )
     if occupied or lookup(db, key)["items"] or lookup(db, text)["items"]:
         raise ValueError(
-            "Есть совпадение в локальном реестре. Уточните проект через lookup до создания."
+            "Есть совпадение в локальном реестре. Уточните проект через workspace_lookup до создания."
         )

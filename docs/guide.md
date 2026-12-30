@@ -104,7 +104,7 @@ $library = "$env:LOCALAPPDATA/hermes/plugins/cortex-enroll/library.py"
 $python = ".venv/Scripts/python.exe"
 & $python -IB -X utf8 $library refresh --sessions
 & $python -IB -X utf8 $library list
-& $python -B -X utf8 dev.py workbench lookup '{"text":"lantern"}'
+& $python -B -X utf8 dev.py workbench workspace_lookup '{"text":"lantern"}'
 ```
 
 `refresh` inventories trusted folders only. A Git root, README or supported project marker identifies a candidate. The scanner skips worktrees, excluded or redirected directories and `.cortex-noindex`. It never runs project code, initializes a folder or registers it for automatic indexing. `--sessions` is an explicit one-time local join: count direct, non-hidden sessions in this profile whose working directory, Git root or structured file/working-directory arguments point inside an existing candidate. Messages and command strings are not searched. No transcript or session ID is copied. Plain `refresh` preserves those counts without reopening history. Re-run it when folders or settings change.
@@ -115,7 +115,7 @@ For names you use in conversation, optionally put `library.local.json` beside th
 {"work/beacon":{"label":"Beacon","summary":"Route planner","aliases":["lantern","route planner"]}}
 ```
 
-A direct message in the home chat can now suggest a local match. It never switches folders or grants authorization. `workbench lookup {text}` needs no `project`: it matches whole names and alias phrases, ignoring case and punctuation. It returns opaque references, not private labels or paths. Use `library.py show REF` locally to check the path and description. `resume` means verify the registered project and HEAD; `open` means verify an existing checkout before opening it; `files` means leave Git alone. For `ask`, resolve the ambiguity with the user. For `check` or `refresh`, check the original path and configuration. An absent match alone is not consent to create anything.
+A direct message in the home chat can now suggest a local match. It never switches folders or grants authorization. `workbench workspace_lookup {text}` needs no `project`: it matches whole names and alias phrases, ignoring case and punctuation. Use generic keys such as `demo`, `app` or `project` alone, not as part of a sentence. It returns opaque references, not private labels or paths. Use `library.py show REF` locally to check the path and description. `resume` means verify the registered project and HEAD; `open` means verify an existing checkout before opening it; `files` means leave Git alone. For `ask`, resolve the ambiguity with the user. For `check` or `refresh`, check the original path and configuration. An absent match alone is not consent to create anything.
 
 For a genuinely new product, follow the [approved blueprint workflow](ru/greenfield.md). Only after confirmation, run `& $python -IB -X utf8 $library new KEY FINGERPRINT` with `projects` in `trees` or `direct`. This refreshes the catalog, refuses collisions and uses the existing materializer in `~/projects/KEY`. It creates a local contract, initial Git commit, snapshot, follow and guide, not a remote repository. The optional panel follows your settings. A second call cannot overwrite the first folder.
 

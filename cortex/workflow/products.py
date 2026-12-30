@@ -137,7 +137,7 @@ def portfolio(db,offset=0):
                             goal=json.loads(r['body'])['idea'][:140]) for r in rows[:10]],more=len(rows)>10)
 
 
-OPERATIONS={'lookup':workspaces.lookup,'idea':idea,'portfolio':portfolio,'propose':propose,'refine':refine}
+OPERATIONS={'workspace_lookup':workspaces.lookup,'idea':idea,'portfolio':portfolio,'propose':propose,'refine':refine}
 
 
 def call(db,op,params):

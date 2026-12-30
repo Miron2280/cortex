@@ -175,8 +175,34 @@ def candidates(plugin, config, known=()):
             }
             if repo or marks:
                 yield path, "git" if repo else "files", ", ".join(sorted(marks)) or "Git"
-            elif deep:
+            if deep and not repo:
                 todo.append((path, True))
+
+
+def allowed_history(plugin, config, owner, path):
+    if any(path.is_relative_to(blocked) for blocked in config["exclude"]):
+        return False
+    current = owner
+    for part in path.relative_to(owner).parts:
+        if (
+            part.startswith(".")
+            or plugin.PRIVATE.search(part)
+            or plugin.SKIP.fullmatch(part)
+            or not part.isprintable()
+            or ":" in part
+            or part.endswith((" ", "."))
+        ):
+            return False
+        current /= part
+        if not os.path.lexists(current):
+            continue
+        if not plugin.plain(current):
+            return False
+        if current.is_dir() and any(
+            os.path.lexists(current / name) for name in (".git", ".cortex-noindex")
+        ):
+            return False
+    return True
 
 
 def fingerprint(plugin):
@@ -211,35 +237,38 @@ def refresh(db, plugin, *, sessions=False):
                     continue
                 for owner in (path, *path.parents):
                     if owner in counts:
-                        counts[owner].update(sids)
+                        if allowed_history(plugin, cfg, owner, path):
+                            counts[owner].update(sids)
                         break
         plugin.require(fingerprint(plugin) == digest and metadata(plugin) == details)
-        before = {
-            Path(row[0]): row[1:]
-            for row in db.execute("SELECT root,stamp,sessions FROM workspace_catalog")
-        }
+        previous = list(
+            db.execute("SELECT root,ref,stamp,sessions FROM workspace_catalog ORDER BY ref")
+        )
+        before = {Path(row[0]): row[1:] for row in previous}
+        retained = set()
         for path, (kind, description, stamp) in folders.items():
             plugin.require(stamp and store.identity(path) == stamp)
             info = details.get(path, {})
-            n = len(counts[path]) if sessions else before.get(path, ("", 0))[1]
+            n = len(counts[path]) if sessions else before.get(path, ("", "", 0))[2]
             aliases = list(info.get("aliases", []))
             if path in known:
                 aliases.append(known[path])
-            store.record(
-                db,
-                path,
-                kind,
-                info.get("label", path.name),
-                info.get("summary", description),
-                aliases,
-                n,
+            retained.add(
+                store.record(
+                    db,
+                    path,
+                    kind,
+                    info.get("label", path.name),
+                    info.get("summary", description),
+                    aliases,
+                    n,
+                    previous=before,
+                )
             )
-        for path in before.keys() - folders.keys():
-            db.execute(
-                "DELETE FROM workspace_terms WHERE ref IN (SELECT ref FROM workspace_catalog WHERE root=?)",
-                (str(path),),
-            )
-            db.execute("DELETE FROM workspace_catalog WHERE root=?", (str(path),))
+        for _, ref, _, _ in previous:
+            if ref not in retained:
+                db.execute("DELETE FROM workspace_terms WHERE ref=?", (ref,))
+                db.execute("DELETE FROM workspace_catalog WHERE ref=?", (ref,))
         db.execute("INSERT OR REPLACE INTO workspace_scan VALUES(1,?)", (digest,))
     return {
         "total": len(folders),
@@ -283,6 +312,8 @@ def create(db, plugin, key, approval):
     parent = plugin.HOME / "projects"
     target = parent / key
     plugin.require(parent in cfg["trees"] or parent in cfg["direct"])
+    plugin.require(target not in cfg["trees"] + cfg["direct"] and target != plugin.RUNTIME)
+    workspaces.available(db, target)
     plugin.require(not any(target.is_relative_to(p) for p in cfg["exclude"]))
     plugin.require(not plugin.SKIP.fullmatch(key) and not plugin.PRIVATE.search(key))
     if os.path.lexists(parent):

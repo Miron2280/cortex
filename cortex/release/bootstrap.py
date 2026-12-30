@@ -73,6 +73,7 @@ def materialize(folder,name,id,approval,parent,*,activate=None):
             b=data['body']
             require(data['state']=='ready' and data['fingerprint']==approval,'Подтвердите текущий план')
             workspaces.unique(db,id,b['idea'])
+            workspaces.available(db,target)
             require(not target.exists() and not target.is_symlink() and not db.execute(
                 'SELECT 1 FROM projects WHERE name=? COLLATE NOCASE',(id,)).fetchone(),'Имя или каталог уже занят')
             ops=[dict(op='create',id='feature',note=b['outcome'])]
@@ -83,7 +84,7 @@ def materialize(folder,name,id,approval,parent,*,activate=None):
                 ops.append(dict(op='decision',note=caption+': '+b[key]))
             created=save(db,id,data['version'],b,'creating',id)
         try:
-            with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            with tempfile.TemporaryDirectory(dir=directory,prefix='.cortex-new-') as tmp:
                 root=Path(tmp)/'new'
                 root.mkdir()
                 for path,value in files(b).items():
@@ -92,20 +93,25 @@ def materialize(folder,name,id,approval,parent,*,activate=None):
                 command(root,'add','--','.')
                 command(root,'commit','-qm','test: зафиксировать первый сценарий продукта')
                 sha=command(root,'rev-parse','HEAD')
-                require(not os.path.lexists(target),'Целевой каталог уже появился')
-                root.rename(target)
-            def initialize():
-                if activate:
+                with db:
+                    db.execute('BEGIN IMMEDIATE')
                     workspaces.unique(db,id,b['idea'])
-                    activate(db,target,id)
-            index(db,id,str(target),sha,initialize=initialize)
-            with db:
-                db.execute('BEGIN IMMEDIATE')
-                info=task_update(db,project(db,id),'MVP-1',0,sha,ops)
-                save(db,id,created['version'],b,'linked',id)
-                state=route(db,project(db,id),info['task'])
-                return dict(project=id,root=str(target),sha=sha,task=info['task'],version=info['version'],
-                            status='contract_only',next=state['next'] if b['template']!='brief' else 'choose_runtime')
+                    workspaces.available(db,target)
+                    require(not os.path.lexists(target) and not db.execute(
+                        'SELECT 1 FROM projects WHERE name=? COLLATE NOCASE',(id,)).fetchone(),
+                        'Целевой каталог или проект уже появился')
+                    root.rename(target)
+
+                    def initialize():
+                        if activate:
+                            activate(db,target,id)
+
+                    index(db,id,str(target),sha,initialize=initialize,locked=True)
+                    info=task_update(db,project(db,id),'MVP-1',0,sha,ops)
+                    save(db,id,created['version'],b,'linked',id)
+                    state=route(db,project(db,id),info['task'])
+                    return dict(project=id,root=str(target),sha=sha,task=info['task'],version=info['version'],
+                                status='contract_only',next=state['next'] if b['template']!='brief' else 'choose_runtime')
         except BaseException:
             if not target.exists():
                 with db:
