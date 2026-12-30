@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import stat
+from dataclasses import dataclass
 from pathlib import Path
 
 SCHEMA = """
@@ -66,9 +67,9 @@ def available(db, target):
     check(not any(Path(folder) == target for (folder,) in db.execute("SELECT root FROM projects")))
 
 
-def record(db, root, kind, label, summary, aliases, sessions=0, *, previous=None):
+def record(db, root, kind, label, summary, aliases, sessions=0, *, previous=None, expected=None):
     stamp = identity(root)
-    check(stamp and kind in ("git", "files"))
+    check(stamp and (expected is None or stamp == expected) and kind in ("git", "files"))
     old = previous.get(root) if previous is not None else by_root(db, root)
     if old:
         check(old[1] == stamp or (old[1].count(":") == 1 and stamp.startswith(old[1] + ":")))
@@ -109,21 +110,104 @@ def enabled(db):
     )
 
 
-def current(db):
-    """The library belongs to the local profile beside DevSystem. Fail closed on a policy change."""
-    location = Path(db.execute("PRAGMA database_list").fetchone()[2]).parent.parent
-    settings = location / "hermes/plugins/cortex-enroll/roots.json"
+def policy_digest(db):
+    """Fingerprint an opaque, operator-owned policy beside the main DB, never a path from SQL."""
+    filename = next(path for _, name, path in db.execute("PRAGMA database_list") if name == "main")
+    check(filename and Path(filename).is_absolute())
+    settings = Path(filename).with_name("workspace-policy.json")
     try:
-        if (
-            settings.resolve(strict=True) != settings
-            or settings.is_symlink()
-            or settings.stat().st_size > 16384
-        ):
-            return False
-        stamp = db.execute("SELECT rules FROM workspace_scan").fetchone()[0]
-        return hashlib.sha256(settings.read_bytes()).hexdigest() == stamp
-    except (ValueError, OSError, RuntimeError):
+        info = settings.lstat()
+        check(
+            stat.S_ISREG(info.st_mode)
+            and info.st_nlink == 1
+            and not getattr(info, "st_file_attributes", 0) & 1024
+            and 0 < info.st_size <= 16384
+            and settings.resolve(strict=True) == settings
+        )
+        with settings.open("rb") as stream:
+            check(os.path.samestat(info, os.fstat(stream.fileno())))
+            raw = stream.read(16385)
+        check(len(raw) == info.st_size)
+        return hashlib.sha256(raw).hexdigest()
+    except (OSError, RuntimeError) as error:
+        raise ValueError("Проверьте политику реестра проектов") from error
+
+
+def current(db):
+    try:
+        row = db.execute("SELECT rules FROM workspace_scan WHERE singleton=1").fetchone()
+        return bool(row and row[0] == policy_digest(db))
+    except ValueError:
         return False
+
+
+@dataclass(frozen=True)
+class Entry:
+    root: Path
+    stamp: str
+    label: str
+    summary: str = ""
+    aliases: tuple[str, ...] = ()
+    sessions: int | None = None  # Omission preserves the previous count.
+
+
+def replace_catalog(db, entries, *, policy):
+    """Trusted Python API. Consume the complete iterable under the writer lock, never scan for roots."""
+    check(not db.in_transaction)
+    # Python connection context managers do nothing in autocommit mode.
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        check(policy_digest(db) == policy)
+        incoming = {}
+        for entry in entries:
+            check(isinstance(entry, Entry) and isinstance(entry.root, Path))
+            check(
+                entry.root not in incoming and entry.stamp and identity(entry.root) == entry.stamp
+            )
+            check(entry.sessions is None or (type(entry.sessions) is int and entry.sessions >= 0))
+            check(isinstance(entry.aliases, tuple))
+            check(all(isinstance(alias, str) for alias in entry.aliases))
+            incoming[entry.root] = entry
+
+        previous = list(
+            db.execute("SELECT root,ref,stamp,sessions FROM workspace_catalog ORDER BY ref")
+        )
+        # Prefer the spelling observed on disk. Drop obsolete case variants before changing
+        # a UNIQUE text key, in this same transaction. Never combine unrelated identities.
+        before = {}
+        for raw, ref, stamp, n in previous:
+            path = Path(raw)
+            if path in incoming and (path not in before or raw == str(incoming[path].root)):
+                before[path] = (ref, stamp, n)
+        retained = {entry[0] for entry in before.values()}
+        for _, ref, _, _ in previous:
+            if ref not in retained:
+                db.execute("DELETE FROM workspace_terms WHERE ref=?", (ref,))
+                db.execute("DELETE FROM workspace_catalog WHERE ref=?", (ref,))
+        for path, entry in incoming.items():
+            count = (
+                entry.sessions if entry.sessions is not None else before.get(path, ("", "", 0))[2]
+            )
+            kind = "git" if entry.stamp.count(":") == 3 else "files"
+            record(
+                db,
+                path,
+                kind,
+                entry.label,
+                entry.summary,
+                entry.aliases,
+                count,
+                previous=before,
+                expected=entry.stamp,
+            )
+        check(policy_digest(db) == policy)
+        db.execute("INSERT OR REPLACE INTO workspace_scan(singleton,rules) VALUES(1,?)", (policy,))
+        db.execute("COMMIT")
+    except BaseException:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        raise
+    return len(incoming)
 
 
 def enrolled(db, root, name):

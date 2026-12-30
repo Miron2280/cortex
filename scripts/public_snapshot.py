@@ -16,8 +16,6 @@ FIXED = {
     'cortex/README.md', 'tests/__init__.py', 'tests/map_checks.py', 'scripts/__init__.py',
     'docs/README.md', 'docs/guide.md', 'docs/business.md', 'docs/publication.md', 'docs/architecture.md',
     'docs/assets/cortex.svg',
-    'extensions/cortex-enroll/__init__.py', 'extensions/cortex-enroll/join.py', 'extensions/cortex-enroll/library.py',
-    'extensions/cortex-enroll/plugin.yaml', 'extensions/cortex-enroll/roots.example.json',
 }
 LANGUAGES = ('ru','zh-CN','ja','de','es','pt-BR','fr')
 FIXED.update('docs/i18n/README.' + lang + '.md' for lang in LANGUAGES)
@@ -41,6 +39,8 @@ def approved(path):
     p=PurePosixPath(path)
     if (path in EXCLUDED or not path or p.is_absolute() or '..' in p.parts or
             str(p)!=path or not re.fullmatch(r'[A-Za-z0-9_./-]+',path)):
+        return False
+    if p.name.casefold()=='workspace-policy.json' or p.name.casefold().endswith('.local.json'):
         return False
     if path in FIXED:
         return True

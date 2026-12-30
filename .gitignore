@@ -37,5 +37,7 @@ coverage.xml
 .coverage*
 htmlcov/
 .ruff_cache/
-/extensions/cortex-enroll/roots.json
-/extensions/cortex-enroll/library.local.json
+/extensions/*
+!/extensions/dev-system/
+workspace-policy.json
+*.local.json

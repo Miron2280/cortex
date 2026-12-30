@@ -2,9 +2,7 @@
 
 ## Unreleased
 
-- Add an opt-in local workspace catalog, a read-only `lookup` operation, home-chat hints and duplicate checks before creating a Git project.
-
-- Add opt-in first registration of trusted Git folders in Hermes for Windows. The separate `cortex-enroll` plugin indexes the selected HEAD and enables follow and guidance without changing existing projects.
+- Separate the optional workspace catalog from client automation. The public package now accepts explicit Python snapshots and offers read-only `workspace_lookup` and duplicate checks. External adapters must use `workspace-policy.json` beside the database. Existing catalogs without a matching policy require a refresh; no project or history is deleted.
 
 - Reindex once for v9. `business_cards` captures candidate meanings, branches and revisioned review findings, separate from approved rules. Optional local schema feeds and a bounded comparison are available without granting network access to the agent.
 - Route dependency questions through Cortex only. File-local JavaScript calls are candidates, not execution evidence. Older third-party caches are ignored and are not required.

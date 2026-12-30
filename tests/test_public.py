@@ -10,7 +10,9 @@ class Snapshot(unittest.TestCase):
     def test_paths(self):
         for path in ('.git/config','AGENTS.md','.env','home.db','private/x.py','x/../y.py','cortex/private/db.py',
                      'docs/ru/AGENTS.md','docs/assets/private.svg','tests/other.py','scripts/private.py',
-                     'extensions/dev-system/../../x.py','extensions/dev-system/.env','settings.json'):
+                     'extensions/dev-system/../../x.py','extensions/dev-system/.env','settings.json',
+                     'extensions/local/plugin.yaml','extensions/local/__init__.py','workspace-policy.json',
+                     'extensions/dev-system/workspace-policy.json','extensions/dev-system/settings.LOCAL.json'):
             self.assertFalse(ps.approved(path),path)
         self.assertTrue(ps.approved('cortex/integrations/clients.py'))
         self.assertTrue(ps.approved('extensions/dev-system/desktop/plugin.js'))
