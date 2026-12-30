@@ -7,7 +7,18 @@ from datetime import UTC, datetime
 from cortex.business.catalog import digest, identifier, pack, require, safe
 from cortex.business.discovery import _identifier
 from cortex.business.groups import compile_formula
-from cortex.business.vocabulary import LEXICON
+from cortex.business.vocabulary import LEXICON, SUFFIXES, classify
+
+_EXCLUSIVE = ({"fact", "norm", "plan"}, {"percent", "rub"}, {"fbo", "fbs"})
+
+
+def _dimensions(row):
+    actual = set(row.get("dimensions", []))
+    if hit := classify(row["name"], row["location"]):
+        actual.update(hit[1])
+    if row["role"] == "plan":
+        actual.add("plan")
+    return actual
 
 
 def _reference(item):
@@ -15,7 +26,16 @@ def _reference(item):
         isinstance(item, dict)
         and {"concept", "location", "name", "role", "line"}
         <= item.keys()
-        <= {"concept", "location", "name", "role", "line", "expression", "terms"},
+        <= {
+            "concept",
+            "location",
+            "name",
+            "role",
+            "line",
+            "expression",
+            "terms",
+            "dimensions",
+        },
         "Invalid source",
     )
     require(
@@ -38,6 +58,15 @@ def _reference(item):
         and type(item["line"]) is int
         and 0 <= item["line"] <= 10_000_000,
         "Unsafe source",
+    )
+    dims = item.get("dimensions", [])
+    require(
+        isinstance(dims, list)
+        and len(dims) <= len(SUFFIXES)
+        and all(isinstance(d, str) and d in SUFFIXES for d in dims)
+        and len(dims) == len(set(dims))
+        and all(len(_dimensions(item) & group) <= 1 for group in _EXCLUSIVE),
+        "Invalid source dimensions",
     )
     terms = item.get("terms", [])
     require(
@@ -112,16 +141,11 @@ def write(db, p, sha, request):
 
 
 def _compatible(row, scope):
-    from cortex.business.vocabulary import classify
-
     if not scope:
         return True
-    hit = classify(row["name"], row["location"])
-    actual = set(hit[1]) if hit else set()
-    if row["role"] == "plan":
-        actual.add("plan")
+    actual = _dimensions(row)
     requested = set(scope.split("_"))
-    for group in ({"fact", "norm", "plan"}, {"percent", "rub"}, {"fbo", "fbs"}):
+    for group in _EXCLUSIVE:
         left, right = requested & group, actual & group
         if left and right and left != right:
             return False

@@ -188,6 +188,66 @@ class Automatic(RepoCase):
             "Owner",
         )
 
+    def test_skd_title_variants(self):
+        from cortex.business.catalog import digest
+
+        def send(a, b):
+            previous = self.db.execute(
+                "SELECT revision,body,state,checked FROM biz_feed WHERE project='demo' AND provider='1c'"
+            ).fetchone()
+            rows = report_schema(
+                "Report",
+                'Факт ("Грейд 2 Факт") = 0\nНорматив ("Грейд 2 Норматив") = 0\n'
+                f"Факт = Сумма(База) - Сумма({a})\nНорматив = Сумма(База) - Сумма({b})",
+            )
+            with self.db:
+                feeds.write(
+                    self.db,
+                    self.p,
+                    self.sha,
+                    {
+                        "provider": "1c",
+                        "previous": digest(list(previous)) if previous else "",
+                        "revision": digest(rows)[:16],
+                        "items": rows,
+                        "state": "partial",
+                    },
+                )
+
+        def norm():
+            return self.invoke("cards", concept="grade2", scope="general_wb_norm")
+
+        send("Реклама", "Тариф")
+        self.assertEqual(
+            [x["name"] for x in self.details()["external"]["items"]], ["Факт"]
+        )
+        self.assertEqual([x["name"] for x in norm()["external"]["items"]], ["Норматив"])
+        for scope in ("general_wb_fact", "general_wb_norm"):
+            with self.db:
+                memory.review(
+                    self.db, self.p, self.sha, "grade2", scope, 2, "Owner", "Verified"
+                )
+        send("Реклама", "Тариф")
+        self.assertEqual((self.details()["revision"], norm()["revision"]), (3, 3))
+        send("Реклама", "Ставка")
+        self.assertEqual((self.details()["revision"], norm()["revision"]), (3, 4))
+        self.assertEqual(norm()["event"], "external_change")
+        send("Расход", "Ставка")
+        self.assertEqual((self.details()["revision"], norm()["revision"]), (4, 4))
+        self.assertEqual(self.details()["event"], "external_change")
+        for bad in (["fact", "norm"], ["custom"], "fact", [None], ["fact", "fact"]):
+            with self.assertRaises(ValueError):
+                feeds._reference(
+                    {
+                        "concept": "grade2",
+                        "name": "Факт",
+                        "role": "field",
+                        "line": 1,
+                        "location": "Report",
+                        "dimensions": bad,
+                    }
+                )
+
     def test_feed_scopes(self):
         from cortex.business.catalog import digest
 

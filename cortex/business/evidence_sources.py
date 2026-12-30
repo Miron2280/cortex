@@ -47,12 +47,12 @@ def report_schema(location, text):
             continue
         hit = classify(m[2].replace(" ", "")) or classify(m[1])
         if hit and "%" not in m[2]:
-            names.setdefault(m[1], set()).add((hit[0], i))
+            names.setdefault(m[1], set()).add((hit, i))
     items = []
     for name, pairs in names.items():
         if len(pairs) != 1:
             continue
-        key, source = next(iter(pairs))
+        (key, dimensions), source = next(iter(pairs))
         ref: dict = {
             "concept": key,
             "location": location,
@@ -60,6 +60,8 @@ def report_schema(location, text):
             "line": source,
             "role": "field",
         }
+        if dimensions:
+            ref["dimensions"] = list(dimensions)
         for i, line in enumerate(rows):
             m = re.fullmatch(r"\s*" + re.escape(name) + r"\s*=\s*(.*)", line)
             if not m or len(m[1]) > 350:
