@@ -154,8 +154,9 @@ class Entry:
 def replace_catalog(db, entries, *, policy):
     """Trusted Python API. Consume the complete iterable under the writer lock, never scan for roots."""
     check(not db.in_transaction)
-    with db:
-        db.execute("BEGIN IMMEDIATE")
+    # Python connection context managers do nothing in autocommit mode.
+    db.execute("BEGIN IMMEDIATE")
+    try:
         check(policy_digest(db) == policy)
         incoming = {}
         for entry in entries:
@@ -164,6 +165,8 @@ def replace_catalog(db, entries, *, policy):
                 entry.root not in incoming and entry.stamp and identity(entry.root) == entry.stamp
             )
             check(entry.sessions is None or (type(entry.sessions) is int and entry.sessions >= 0))
+            check(isinstance(entry.aliases, tuple))
+            check(all(isinstance(alias, str) for alias in entry.aliases))
             incoming[entry.root] = entry
 
         previous = list(
@@ -199,6 +202,11 @@ def replace_catalog(db, entries, *, policy):
             )
         check(policy_digest(db) == policy)
         db.execute("INSERT OR REPLACE INTO workspace_scan(singleton,rules) VALUES(1,?)", (policy,))
+        db.execute("COMMIT")
+    except BaseException:
+        if db.in_transaction:
+            db.execute("ROLLBACK")
+        raise
     return len(incoming)
 
 

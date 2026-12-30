@@ -1,5 +1,6 @@
 """Standalone registry: explicit inputs, no client installation or automatic discovery."""
 
+import json
 import os
 import sqlite3
 import unittest
@@ -113,6 +114,38 @@ class Catalog(RepoCase):
         self.assertEqual(self.find("harbor"), old)
         self.assertEqual(self.find("lantern")["action"], "none")
         self.assertFalse(self.db.in_transaction)
+
+    def test_autocommit_success_and_rollback_visible_to_other_connections(self):
+        self.db.autocommit = True
+        with closing(sqlite3.connect(self.folder / "local.db", timeout=0.1)) as rival:
+            self.assertEqual(self.put(self.old), 1)
+            self.assertFalse(self.db.in_transaction)
+            saved = ws.lookup(rival, "port")
+            self.assertEqual(saved["action"], "files")
+
+            def changed():
+                yield self.item
+                self.policy.write_bytes(b"{}")
+
+            with self.assertRaises(ValueError):
+                ws.replace_catalog(self.db, changed(), policy=self.digest)
+            self.assertFalse(self.db.in_transaction)
+            self.policy.write_bytes(b'{"version":1}')
+            self.assertEqual(ws.lookup(rival, "port"), saved)
+            self.assertEqual(ws.lookup(self.db, "lantern")["action"], "none")
+            rival.execute("BEGIN IMMEDIATE")
+            rival.rollback()
+            self.db.close()
+            self.assertEqual(ws.lookup(rival, "port"), saved)
+
+    def test_wrong_alias_type_leaves_previous_catalog_intact(self):
+        self.put(self.old)
+        saved = self.find("port")
+        for aliases in (json.loads('"beacon"'), ("ok", json.loads("4")), json.loads("null")):
+            with self.assertRaises(ValueError):
+                self.put(ws.Entry(self.repo, self.item.stamp, "Lantern", aliases=aliases))
+            self.assertFalse(self.db.in_transaction)
+            self.assertEqual(self.find("port"), saved)
 
     def test_replaced_directory_and_opt_out(self):
         self.put(self.old)
