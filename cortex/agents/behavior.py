@@ -18,9 +18,6 @@ CREATE TABLE IF NOT EXISTS cx_action(
  project TEXT,thread TEXT,turn TEXT,call TEXT,tool TEXT,artifact TEXT,fingerprint TEXT,
  state TEXT,reason TEXT,quantity INTEGER,bytes INTEGER,created INTEGER,
  PRIMARY KEY(project,thread,turn,call));
-CREATE TABLE IF NOT EXISTS cx_graph(
- project TEXT,sha TEXT,symbol TEXT,path TEXT,line INTEGER,caller TEXT,at_line INTEGER,
- PRIMARY KEY(project,sha,symbol,path,line,caller,at_line));
 CREATE INDEX IF NOT EXISTS cx_artifact ON cx_action(project,fingerprint,created);
 """
 MODES=('off','observe','guide','guard')

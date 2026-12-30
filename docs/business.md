@@ -1,6 +1,6 @@
 # Business rules that evolve with the code
 
-Cortex records **observations**, not policy. Index a registered Git project (one refresh is needed after upgrading to index v7). The first scan seeds candidates. Later index operations append additions and removals at the observed revisions, including changed formulas. They do not reconstruct commits that were never indexed. Closing a task is neither required nor sufficient for approval.
+Cortex records **observations**, not policy. Index a registered Git project (one refresh is needed after upgrading to index v8). The first scan seeds candidates. Later index operations append additions and removals at the observed revisions, including changed formulas. They do not reconstruct commits that were never indexed. Closing a task is neither required nor sufficient for approval.
 
 ## Как пополняется история
 
@@ -28,6 +28,18 @@ cx workbench business '{"concept":"yield_rate","scope":"shift"}'
 The sample gives **72% and 90%**, crossing the 80% target. The two formulas can be legitimate for different purposes. Ask which one governs this decision; do not silently make them equal. `left` and `right` are zero-based source indices (defaults 0 and 1). Delta is right minus left. `different` counts absolute differences above `tolerance` (default zero); `flips` counts changes to `value >= threshold` independently of tolerance. `sign_changes` includes transitions through zero. `missing` includes missing or null operands and division by zero. No missing value is silently set to zero. Use decimal strings for exact input; the interpreter uses decimal arithmetic and half-up rounding, not a particular runtime’s float or rounding semantics. It never executes project code.
 
 `business {}` lists scopes, `business {"only_open":true}` shows outstanding decisions. `business_candidates`, `business_suggestions`, `business` and `business_history` accept `offset`; follow `next_offset` until null. Filter candidates by `path` or original `concept`. Keep a short title, purpose, unit and grain; optional fields are `period`, `owner`, `basis` and `rounding`. Definitions describe intended comparability; Cortex does not convert currencies, reconcile accounting periods or validate those assertions. Use separate scopes for non-comparable inputs. `context` surfaces a bounded selection by task, names and nearby files. `review` shows snapshot hints, not a live verdict on the diff. For edits use `context` in `overlay` mode; for acceptance index a clean commit. An exported Atlas map shows bound source locations, concept, scope, status and comparison counts, not sample rows or decisions. Check the output before sharing.
+
+## Изменение решений и объём под риском
+
+При заданном `threshold` смотрите `movement.counts`: `entered` — достигли порога только справа, `exited` — только слева, `above` и `below` — решение одинаковое, `unknown` — нет сравнимых значений. Равенство входит в верхнюю группу. `net` — разница числа прошедших, `flips` — сумма встречных переходов. Нулевой баланс не означает, что решения не менялись.
+
+Для взвешивания задайте `exposure_unit` и по одной записи на объект или группу за один период. Пример для рассмотренного выше правила:
+
+```sh
+cx workbench business_diff '{"concept":"yield_rate","scope":"shift","threshold":"80","exposure_unit":"orders","rows":[{"key":"a","weight":"40","inputs":{"q":72,"cap":100,"downtime":20}},{"key":"b","weight":"5","inputs":{"q":30,"cap":100,"downtime":100}}]}'
+```
+
+Из 45 заказов 40 относятся к смене с изменением решения; 5 в `unknown`, не в нуле. Передавайте непрозрачный уникальный ключ и неотрицательный вес в одной единице. Для агрегатов `inputs` содержит `group` и при необходимости `values`; вес относится ко всей группе один раз. Не складывайте объёмы пересекающихся выборок. Это объём под риском, не прибыль, не убыток и не прогноз. `business-sample` принимает такой же формат через stdin и сохраняет агрегаты без ключей и входных строк. Общий список `business` отделяет `none` и `stale` от `partial` и `complete`; полнота относится только к переданным объектам. Суммы и единицы не уходят в Atlas и переносимый эталон. Данные в примерах синтетические.
 
 ## Evidence and limits
 

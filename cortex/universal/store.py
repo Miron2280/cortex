@@ -206,10 +206,17 @@ def index_file(db, fid, path, raw, pack=None):
                 if re.fullmatch(r'[\w$]{1,120}', s) and valid(s)
             )
             facts.extend(item.facts)
-            for owner, start, line, target in item.calls:
+            local = set(item.local_calls) if lang == 'javascript' else set()
+            if local:
+                from collections import Counter
+                counts = Counter(name for name, _, _ in defs)
+            else:
+                counts = {}
+            for i, (owner, start, line, target) in enumerate(item.calls):
                 if not valid(owner) or not valid(target):
                     continue
-                refs.append((owner, start, line, 'candidate', '', target))
+                hint = path if i in local and counts.get(target) == 1 else ''
+                refs.append((owner, start, line, 'candidate', hint, target))
                 facts.append(
                     Fact(
                         'symbol:' + owner,

@@ -97,6 +97,8 @@ def footprint(db, p, path, symbol, checks) -> dict:
             edges.add((id_, dest, line, relation))
             if not target:
                 gaps.add('by_name:' + dest)
+            elif relation == 'candidate':
+                gaps.add('inferred:' + dest)
             if depth < MAX_DEPTH:
                 queue.append((to, callee, depth + 1))
             elif dest not in visited:

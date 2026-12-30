@@ -2,6 +2,7 @@
 
 import re
 from functools import lru_cache
+from typing import Any
 from cortex.universal.model import Analysis
 from cortex.universal.registry import GRAMMARS
 
@@ -68,15 +69,25 @@ def identifier(node, invocation):
     return None
 
 
+def _local_calls(calls, declarations):
+    # This is a lexical candidate, not runtime dispatch. Never bind a member by its last name.
+    for position, name, scopes in calls:
+        if name in declarations and not declarations[name].isdisjoint(scopes):
+            yield position
+
+
 def extract(lang, raw):
     root = parser(lang).parse(raw).root_node
     out = Analysis(lang, 2)
     if root.has_error:
         out.issues.append('syntax_error')
-    todo = [(root, ('<module>', 0))]
+    js = lang == 'javascript'
+    declarations = {}
+    direct = []
+    todo: list[tuple[Any, tuple[str, int], tuple[int, ...]]] = [(root, ('<module>', 0), ())]
     visited = 0
     while todo:
-        node, owner = todo.pop()
+        node, owner, scopes = todo.pop()
         visited += 1
         if (
             visited > 220000
@@ -86,6 +97,8 @@ def extract(lang, raw):
             out.issues.append('ast_limit')
             break
         kind = node.type
+        if js and kind in ('program', 'statement_block'):
+            scopes = (scopes + (node.id,))[-64:]
         if kind in DEFS or (
             kind == 'variable_declarator'
             and (val := node.child_by_field_name('value'))
@@ -95,9 +108,24 @@ def extract(lang, raw):
             if name:
                 owner = (name, node.start_point.row + 1)
                 out.definitions.append((*owner, node.end_point.row + 1))
+                if js and scopes:
+                    parent = node.parent
+                    if kind == 'variable_declarator' and parent and parent.type == 'lexical_declaration':
+                        parent = parent.parent
+                    elif kind != 'function_declaration':
+                        parent = None
+                    if parent and parent.type == 'export_statement':
+                        parent = parent.parent
+                    if parent and parent.id == scopes[-1]:
+                        declarations.setdefault(name, set()).add(parent.id)
         elif kind in CALLS:
             target = identifier(node, True)
             if target:
+                callee = node.child_by_field_name('function') if js else None
+                if callee and callee.type == 'identifier':
+                    direct.append((len(out.calls), target, scopes))
                 out.calls.append((*owner, node.start_point.row + 1, target))
-        todo.extend((c, owner) for c in reversed(node.named_children))
+        todo.extend((c, owner, scopes) for c in reversed(node.named_children))
+    if js:
+        out.local_calls.extend(_local_calls(direct, declarations))
     return out

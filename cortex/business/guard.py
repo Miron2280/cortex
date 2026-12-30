@@ -183,7 +183,7 @@ def execute(folder, name, action, args):
             require(
                 {"concept", "scope", "version", "rows"}
                 <= request.keys()
-                <= {"concept", "scope", "version", "rows", "left", "right", "threshold", "tolerance"},
+                <= {"concept", "scope", "version", "rows", "left", "right", "threshold", "tolerance", "exposure_unit"},
                 "Invalid sample",
             )
             with db:

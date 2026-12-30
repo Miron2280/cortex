@@ -157,6 +157,44 @@ class Lifecycle(RepoCase):
         self.assertEqual(self.op("", concept="yield_rate", scope="budget")["status"], "OBSERVED")
         self.assertEqual(self.op("_history", concept="yield_rate")["history"][0]["kind"], "removed")
 
+    def test_decision_turnover_and_incomplete_cohort(self):
+        self.propose()
+        cases = [dict(key="case_a", weight="500.30", inputs=ROWS[0]),
+                 dict(key="case_b", weight="1.7", inputs=dict(output=82, capacity=100, downtime=-10)),
+                 dict(key="case_c", weight="30", inputs=ROWS[2]),
+                 dict(key="case_d", weight="0", inputs=ROWS[1])]
+        opts: dict = dict(**KEY, rows=cases, threshold=80, exposure_unit="units")
+        self.assertEqual(self.op("")["items"][0]["measurement"], "none")
+        report = self.op("_diff", **opts)
+        self.assertEqual(report["movement"], self.op("_diff", **{**opts, "rows": cases[::-1]})["movement"])
+        self.assertEqual((report["flips"], report["movement"]["net"]), (2, 0))
+        self.assertEqual(report["movement"]["exposure"], dict(unit="units", total="532", compared="502",
+                         entered="500.3", exited="1.7", switched="502", above="0", below="0", unknown="30"))
+        with self.db:
+            registry.record_sample(self.db, self.p, expected_sha=self.sha, version=1, **opts)
+        row = self.op("")["items"][0]
+        self.assertEqual((row["measurement"], row["missing"], row["movement"]), ("partial", 1, report["movement"]))
+        self.assertNotIn("case_a", str(self.op("_history", **KEY)))
+        self.assertNotIn("movement", str(registry.atlas_rows(self.db, self.p)))
+        self.commit_files(**{"actual.py": PLAN})
+        row = self.op("")["items"][0]
+        self.assertEqual(row["measurement"], "stale")
+        self.assertNotIn("movement", row)
+
+    def test_reject_ambiguous_exposure(self):
+        self.propose()
+        case = dict(key="case_a", weight="0", inputs=ROWS[0])
+        for rows in ([case, case], [dict(case, weight=-1)], [dict(case, weight=True)],
+                     [dict(case, key=" ")], [dict(case, weight=None)], [ROWS[0]], [42]):
+            with self.assertRaises(ValueError):
+                self.op("_diff", **KEY, rows=rows, threshold=80, exposure_unit="units")
+        with self.assertRaises(ValueError):
+            self.op("_diff", **KEY, rows=[case], exposure_unit="units")
+        with self.assertRaises(ValueError), self.db:
+            registry.record_sample(self.db, self.p, **KEY, expected_sha=self.sha, version=1,
+                                   rows=[case, case], threshold=80, exposure_unit="units")
+        self.assertEqual(self.op("", **KEY)["version"], 1)
+
     def test_inputs_delta_and_recording(self):
         self.propose()
         result = self.op("_diff", **KEY, rows=ROWS, threshold="80")

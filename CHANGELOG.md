@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- [Business rules](docs/business.md): refresh the Git index once for version 7. Track observed formulas separately from reviewed decisions, compare scalar and grouped outcomes, and check approved sources on a clean revision. The Atlas shows conflicts without storing sample rows in the map.
+- Route dependency questions through Cortex only. Reindex once for v8. File-local JavaScript calls are candidates, not execution evidence. Older third-party caches are ignored and are not required.
+- `business_diff` now distinguishes entries, exits and unknown cases, with optional exposure per unique object. `business` distinguishes a missing or stale measurement from a measured zero.
+
+- [Business rules](docs/business.md): track observed formulas separately from reviewed decisions, compare scalar and grouped outcomes, and check approved sources on a clean revision. The Atlas shows conflicts without storing sample rows in the map.
 
 - Rebuild older indexes once to apply YAML list redaction and built-in analyzer precedence. Saved packs for newly supported extensions are retained but inactive. Desktop links remain readable for legacy Python and TypeScript snapshots before reindexing.
 - Track a task's static dependency scope with `pin_scope`. Recompute it with `recheck` after an index refresh. See removed edges, changed tests and a path to changed dependencies in the next session. A matching footprint is not an approval.
