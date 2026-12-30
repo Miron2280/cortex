@@ -13,6 +13,7 @@ from cortex.business.catalog import (
     safe,
     text,
 )
+from cortex.index import graph
 
 MAX_RULES = 256
 BLOCKING = {"CONFLICT", "INCOMPLETE", "REGRESSION", "REVIEW"}
@@ -86,10 +87,9 @@ def _resolve(db, p, ref) -> dict:
     if gap and gap[0] in ("incomplete", "ambiguous", "parse_failed", "size_limit", "binary"):
         return dict(result, gap=gap[0])
     hits = db.execute(
-        """SELECT s.line,s.provider,s.expression,f.oid,s.shape FROM biz_source s
-                           JOIN files f ON f.project=s.project AND f.path=s.path
-                           WHERE s.project=? AND s.path=? AND s.name=? ORDER BY s.line LIMIT 2""",
-        (p["name"], path, name),
+        """SELECT line,provider,expression,oid FROM biz_active
+               WHERE project=? AND path=? AND name=? AND version=? ORDER BY line LIMIT 2""",
+        (p["name"], path, name, graph.VERSION),
     ).fetchall()
     if len(hits) != 1:
         return dict(result, gap="ambiguous" if hits else "missing")
@@ -97,12 +97,14 @@ def _resolve(db, p, ref) -> dict:
     result.update(line=row["line"], provider=row["provider"], blob=row["oid"])
     if not row["expression"]:
         return dict(result, gap="unsupported")
-    original = compile_formula(row["expression"])
+    from cortex.business.groups import Metric
+
+    original = Metric(row["expression"])
     names = ref.get("rename", {})
-    inputs = original["inputs"]
+    inputs = original.inputs
     if not set(names).issubset(inputs) or len({names.get(i, i) for i in inputs}) != len(inputs):
         return dict(result, gap="invalid_input_mapping")
-    expression = re.sub(r"\b[^\W\d]\w*\b(?!\s*\()", lambda m: names.get(m[0], m[0]), original["expression"])
+    expression = original.renamed(names)
     try:
         parsed = compile_formula(expression)
     except ValueError:
@@ -178,7 +180,9 @@ def details(db, p, concept, scope):
             "Stop before applying this rule. Verify inputs, compare outcomes and ask the decision owner."
         )
     if body.get("decision"):
-        result["reference"] = body["observed"][body["decision"]["reference"]]
+        result["reference"] = body.get(
+            "reviewed_reference", body["observed"][body["decision"]["reference"]]
+        )
     result["input_difference"] = sorted(
         {
             field
@@ -227,19 +231,20 @@ def leads(db, p, concept="", path="", offset=0):
 
 def suggestions(db, p, concept="", path="", offset=0, limit=10):
     # Group only for navigation. Matching names do not establish matching intent or units.
-    args = [p["name"]]
-    where = "s.project=?"
+    args = [p["name"], graph.VERSION]
+    where = "s.project=? AND s.version=?"
     if concept:
         where += " AND s.label=?"
         args.append(label(concept))
     if path:
-        where += " AND s.label IN (SELECT t.label FROM biz_source t WHERE t.project=? AND t.path=?)"
+        where += " AND s.label IN (SELECT t.label FROM biz_active t WHERE t.project=? AND t.path=? AND t.version=?)"
         args.append(p["name"])
         args.append(text(path, 300))
+        args.append(graph.VERSION)
     return [
         dict(concept=r[0], scope="", status="REVIEW", sources=r[1], variations=r[2])
         for r in db.execute(
-            "SELECT s.label,count(*),count(DISTINCT s.shape) FROM biz_source s WHERE "
+            "SELECT s.label,count(*),count(DISTINCT s.shape) FROM biz_active s WHERE "
             + where
             + " GROUP BY s.label HAVING count(DISTINCT s.path)>1 AND count(DISTINCT s.shape)>1 "
             "ORDER BY s.label LIMIT ? OFFSET ?",
@@ -426,6 +431,9 @@ def record_sample(
     evidence = _evidence(db, p, body)
     result = _compare(evidence, left, right, rows, threshold, tolerance)
     require(result["compared"] > 0, "No comparable rows; no evidence saved")
+    if body.get("decision"):
+        body.setdefault("reviewed_reference", body["observed"][body["decision"]["reference"]])
+    body["observed"] = evidence["sources"]
     # Do not log example values, individual deltas or the input dataset.
     body["sample"] = {
         k: result[k]

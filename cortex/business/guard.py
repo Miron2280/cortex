@@ -23,6 +23,7 @@ def _decision(db, p, concept, scope, version, expected_sha, verdict, owner, reas
         signature=evidence["signature"],
         reference=reference,
     )
+    body.pop("reviewed_reference", None)
     if verdict == "reopen":
         require(body.get("decision"), "Already open")
         body.pop("decision")
@@ -76,8 +77,14 @@ def export(db, p):
         )
     require(entries, "No reviewed rules to export")
     result = dict(format="business-v1", project=p["name"], base=p["sha"], rules=entries)
-    require(len(pack(result).encode()) <= 1_000_000, "Baseline too large")
+    export_bytes(result)
     return result
+
+
+def export_bytes(result):
+    data = (pack(result) + "\n").encode("utf-8")
+    require(len(data) <= 1_000_000, "Baseline too large")
+    return data
 
 
 def check(db, p, baseline=None):

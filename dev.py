@@ -209,7 +209,10 @@ if __name__=='__main__':
             result=business_guard.execute(folder,name,action,args)
         except (ValueError,OSError) as exc:
             parser.error(str(exc))
-        print(json.dumps(result,ensure_ascii=False))
+        if action=='business-export':
+            sys.stdout.buffer.write(business_guard.export_bytes(result))
+        else:
+            print(json.dumps(result,ensure_ascii=False))
         sys.exit(2 if result.get('passed') is False else 0)
     elif action in ('connect','doctor','models'):
         try:

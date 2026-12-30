@@ -12,6 +12,21 @@ from tests.test_local import RepoCase
 
 
 class Portable(RepoCase):
+    def test_export_limit_is_exact_utf8_including_newline(self):
+        from io import BytesIO, TextIOWrapper
+
+        from cortex.business.catalog import pack
+
+        data = {"title": "Я" * 10, "items": [{"k": 1, "v": 2}] * 10000, "tail": ""}
+        data["tail"] = "x" * (999999 - len(pack(data).encode()))
+        payload = guard.export_bytes(data)
+        self.assertEqual(len(payload), 1000000)
+        with patch("sys.stdin", TextIOWrapper(BytesIO(payload))):
+            self.assertEqual(guard._stdin(), data)
+        data["tail"] += "x"
+        with self.assertRaises(ValueError):
+            guard.export_bytes(data)
+
     def test_isolated_checkout_and_binding(self):
         data = self.repo.parent
         path = self.repo / "sample.py"
@@ -58,6 +73,10 @@ class Portable(RepoCase):
             return result.stdout
 
         raw = cli(data, "business-export", initial)
+        self.assertEqual(
+            raw,
+            json.dumps(json.loads(raw), sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n",
+        )
         self.assertNotIn("q / cap", raw)
         self.assertNotIn("reviewer", raw)
         self.assertTrue(json.loads(cli(data, "business-check", initial))["passed"])

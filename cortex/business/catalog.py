@@ -4,6 +4,7 @@ import json
 import re
 from hashlib import sha256
 
+from cortex.index import graph
 from cortex.universal.store import decode, redact, valid
 
 SCHEMA = """
@@ -11,6 +12,12 @@ CREATE TABLE IF NOT EXISTS biz_source(
  project TEXT, path TEXT, name TEXT, label TEXT, line INTEGER, provider TEXT,
  expression TEXT, shape TEXT, PRIMARY KEY(project,path,name,line,provider));
 CREATE INDEX IF NOT EXISTS biz_lookup ON biz_source(project,label);
+CREATE TABLE IF NOT EXISTS biz_index(project TEXT, path TEXT, oid TEXT NOT NULL, PRIMARY KEY(project,path));
+CREATE VIEW IF NOT EXISTS biz_active AS
+ SELECT s.*,f.oid,a.version FROM biz_source s
+ JOIN biz_index b ON b.project=s.project AND b.path=s.path
+ JOIN files f ON f.project=b.project AND f.path=b.path AND f.oid=b.oid
+ JOIN cx_analysis a ON a.fid=f.rowid;
 CREATE TABLE IF NOT EXISTS biz_gap(project TEXT, path TEXT, issue TEXT, PRIMARY KEY(project,path));
 CREATE TABLE IF NOT EXISTS biz_trace(
  id INTEGER PRIMARY KEY, project TEXT, sha TEXT, path TEXT, label TEXT, kind TEXT, evidence TEXT,
@@ -106,11 +113,15 @@ def _discover(path, raw):
     return sorted(rows.values()), "incomplete" if "incomplete" in issues or len(found) > 64 else gap
 
 
-def replace(db, project, sha, path, raw, *, history=True):
+def replace(db, project, sha, path, raw, *, oid=None, history=True):
     """Called in the same transaction as the file index. An overlay never writes history."""
+    key = project, path
+    db.execute("DELETE FROM biz_index WHERE project=? AND path=?", key)
+    if raw is not None:
+        require(bool(oid), "Expected a source revision")
+        db.execute("INSERT INTO biz_index VALUES(?,?,?)", (*key, oid))
     if not safe(path, 300):
         return
-    key = project, path
     previous = [
         tuple(row)
         for row in db.execute(
@@ -125,6 +136,10 @@ def replace(db, project, sha, path, raw, *, history=True):
     db.execute("DELETE FROM biz_gap WHERE project=? AND path=?", key)
     if gap:
         db.execute("INSERT INTO biz_gap VALUES(?,?,?)", (*key, gap))
+    if gap == "parse_failed":
+        # Do not mistake a failed read for removal. No live stamp -> retry even on the same SHA.
+        db.execute("DELETE FROM biz_index WHERE project=? AND path=?", key)
+        return
     if previous == current:
         return
     db.execute("DELETE FROM biz_source WHERE project=? AND path=?", key)
@@ -142,14 +157,27 @@ def replace(db, project, sha, path, raw, *, history=True):
                 )
 
 
+def remove_orphans(db, project, sha):
+    # A previous release can remove files in a shared database without knowing about this catalog.
+    paths = db.execute(
+        """SELECT path FROM biz_index WHERE project=?
+                         UNION SELECT path FROM biz_gap WHERE project=?
+                         UNION SELECT path FROM biz_source WHERE project=?
+                         EXCEPT SELECT path FROM files WHERE project=?""",
+        (project,) * 4,
+    ).fetchall()
+    for (path,) in paths:
+        replace(db, project, sha, path, None)
+
+
 def page(offset):
     require(type(offset) is int and 0 <= offset <= 10_000_000, "Invalid offset")
 
 
 def candidates(db, p, concept="", path="", offset=0):
     page(offset)
-    args = [p["name"]]
-    where = "project=?"
+    args = [p["name"], graph.VERSION]
+    where = "project=? AND version=?"
     if concept != "":
         where += " AND label=?"
         args.append(label(concept))
@@ -157,7 +185,7 @@ def candidates(db, p, concept="", path="", offset=0):
         where += " AND path=?"
         args.append(text(path, 300))
     rows = db.execute(
-        "SELECT path,name,line,provider,expression FROM biz_source WHERE "
+        "SELECT path,name,line,provider,expression FROM biz_active WHERE "
         + where
         + " ORDER BY label,path,line,name,provider LIMIT 13 OFFSET ?",
         (*args, offset),

@@ -54,7 +54,7 @@ def capture(p,include_new,extra=()):
 def apply(db,p,changes):
     from cortex.business import catalog
     for path,raw in changes.items():
-        catalog.replace(db,p['name'],p['sha'],path,raw,history=False)
+        catalog.replace(db,p['name'],p['sha'],path,raw,oid='local',history=False)
         prev=db.execute('SELECT rowid FROM files WHERE project=? AND path=?',(p['name'],path)).fetchone()
         if prev:
             graph.discard(db,prev[0])

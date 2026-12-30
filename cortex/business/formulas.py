@@ -78,12 +78,20 @@ class _Formula:
         self.tokens.append("")  # end marker
         self.pos = 0
         self.inputs = set()
+        self.input_tokens = []
         self.tree = self._expr(0, 0)
         if self.tokens[self.pos]:
             raise ValueError("Unexpected token after expression")
         self.expression = "".join(self.tokens)
         if len(self.expression) > 350:  # Keep the normalized form re-parseable.
             self.expression = self.expression.replace(" ", "")
+
+    def renamed(self, names):
+        # Only tokens parsed as variable leaves. Function names and exponents are never rewritten.
+        tokens = self.tokens.copy()
+        for pos in self.input_tokens:
+            tokens[pos] = names.get(tokens[pos], tokens[pos])
+        return "".join(tokens).replace(" ", "")
 
     def _take(self, expected=None):
         token = self.tokens[self.pos]
@@ -108,6 +116,7 @@ class _Formula:
         else:
             _identifier(token)
             self.inputs.add(token)
+            self.input_tokens.append(self.pos - 1)
             node = token
         while _PRECEDENCE.get(self.tokens[self.pos], 0) > precedence:
             op = self._take()

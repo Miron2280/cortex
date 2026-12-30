@@ -83,6 +83,7 @@ def changes(db,name,root,sha):
     rules=packs(db,name)
     skipped=0
     ready = {r[0] for r in db.execute('SELECT a.fid FROM cx_analysis a JOIN files f ON f.rowid=a.fid '
+                                      'JOIN biz_index b ON b.project=f.project AND b.path=f.path AND b.oid=f.oid '
                                       'WHERE f.project=? AND a.version=?',(name,graph.VERSION))}
     changed, count = [], 0
     for record in git(root,'ls-tree','-rlz',sha).rstrip('\0').split('\0'):
@@ -120,10 +121,7 @@ def index(db, name, directory, revision, *, guard=None):
         if current and Path(current[0]) != root:
             raise ValueError('Это имя уже занято другим проектом')
         previous,changed,count=changes(db,name,root,sha)
-        modified={path for path,_ in changed}
         for r in previous.values():
-            if r['path'] not in modified:
-                catalog.replace(db,name,sha,r['path'],None)
             graph.discard(db,r['rowid'])
             db.execute('DELETE FROM docs WHERE rowid=?',(r['rowid'],))
             db.execute('DELETE FROM files WHERE rowid=?',(r['rowid'],))
@@ -144,8 +142,9 @@ def index(db, name, directory, revision, *, guard=None):
                     rid = db.execute('INSERT INTO files VALUES (?,?,?,?)',
                         (name,path,oid,category(path))).lastrowid
                     body=graph.update(db,rid,path,raw,rules.get(suffix(path)))
-                    catalog.replace(db,name,sha,path,raw)
+                    catalog.replace(db,name,sha,path,raw,oid=oid)
                     db.execute('INSERT INTO docs(rowid,path,body) VALUES(?,?,?)',(rid,path,body))
+        catalog.remove_orphans(db,name,sha)
         if guard:
             guard()
         elif db.execute('SELECT 1 FROM follow_head WHERE project=?',(name,)).fetchone():

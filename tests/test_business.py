@@ -60,6 +60,72 @@ class Lifecycle(RepoCase):
                 reason="Different capacity baselines",
             )
 
+    def test_alias_does_not_change_exponent_or_function(self):
+        self.commit_files(
+            **{
+                "plan.py": "def rate(e3): return e3 + 1.e3\n",
+                "actual.py": "def rate(e4): return e4 + 1.e4\n",
+            }
+        )
+        refs = [dict(path="plan.py", name="rate", rename={"e3": "e4"}), dict(path="actual.py", name="rate")]
+        self.assertEqual(self.propose(sources=refs)["status"], "REVIEW")
+        sample = self.op("_diff", **KEY, rows=[dict(e4=0)], threshold="5000")
+        self.assertEqual((sample["different"], sample["flips"], sample["max_abs_delta"]), (1, 1, "9000"))
+        self.assertEqual(self.review("approve", 1)["status"], "REGRESSION")
+        self.assertFalse(guard.check(self.db, self.p)["passed"])
+
+    def test_stale_worker_snapshot_and_missing_binding_cannot_be_approved(self):
+        self.propose(sources=REFS[:1])
+        self.review("approve", 1)
+        baseline = guard.export(self.db, self.p)
+        fid = self.db.execute("SELECT rowid FROM files WHERE project='demo' AND path='plan.py'").fetchone()[
+            0
+        ]
+        for statement in [
+            "UPDATE cx_analysis SET version=6 WHERE fid=?",
+            "UPDATE files SET oid='unrelated' WHERE rowid=?",
+        ]:
+            with self.db:
+                self.db.execute(statement, (fid,))
+            self.assertEqual(self.op("", **KEY)["status"], "INCOMPLETE")
+            self.assertFalse(self.op("_candidates", path="plan.py")["candidates"])
+            self.assertFalse(self.op("_suggestions")["items"])
+            self.assertFalse(guard.check(self.db, self.p, baseline)["passed"])
+            with self.assertRaises(ValueError):
+                self.review("approve", 2)
+            self.assertEqual(self.refresh()["reindexed"], 1)
+            self.assertTrue(guard.check(self.db, self.p)["passed"])
+            fid = self.db.execute(
+                "SELECT rowid FROM files WHERE project='demo' AND path='plan.py'"
+            ).fetchone()[0]
+
+    def test_temporary_provider_failure_retries_without_false_removal(self):
+        self.propose(sources=REFS[:1])
+        self.review("approve", 1)
+        with patch("cortex.universal.worker.discover_masked", return_value=([], ["parse_failed"])):
+            self.commit_files(**{"plan.py": PLAN.replace("100", "110")})
+        self.assertEqual(self.op("", **KEY)["status"], "INCOMPLETE")
+        self.assertNotEqual(self.op("_history", concept="yield_rate")["history"][0]["kind"], "removed")
+        self.assertEqual(self.refresh()["reindexed"], 1)
+        self.assertEqual(self.op("", **KEY)["status"], "REGRESSION")
+        self.assertEqual(self.refresh()["reindexed"], 0)
+        with patch("cortex.universal.worker.discover_masked", return_value=([], ["parse_failed"])):
+            self.commit_files(**{"actual.py": ACTUAL.replace("100", "120")})
+        self.commit_files(**{"unrelated.md": "# documentation"})
+        self.assertIn("120", self.op("_candidates", path="actual.py")["candidates"][0]["expression"])
+
+    def test_measurement_snapshot_is_separate_from_reviewed_reference(self):
+        self.propose()
+        self.review("exception", 1)
+        self.commit_files(**{"plan.py": PLAN.replace("100", "110")})
+        with self.db:
+            registry.record_sample(self.db, self.p, **KEY, expected_sha=self.sha, version=2, rows=ROWS)
+        event = self.op("_history", **KEY)["history"][0]["event"]
+        self.assertEqual(registry.digest(event["observed"]), event["sample"]["signature"])
+        self.assertIn("110", event["observed"][0]["expression"])
+        self.assertIn("100", self.op("", **KEY)["reference"]["expression"])
+        self.assertEqual(self.op("", **KEY)["status"], "REGRESSION")
+
     def test_living_history_and_scopes(self):
         initial = self.sha
         self.assertEqual(self.op("")["total"], 0)
