@@ -327,6 +327,10 @@ def context(db,p,task,budget=4000,task_id='',mode='worktree',expected_sha=''):
         raise ValueError('Уберите чувствительные данные из запроса')
     hints,parts=add_brief_intake(task,header,result,budget,state,mode)
     if result.get('blocked'):
+        from cortex.business.memory import hints as draft_hints
+        add=collector(result,header,budget)
+        for item in draft_hints(db,p,question=task)[:2]:
+            add('business',dict(item,snapshot_only=True))
         return result
     query,hits,graph,words,targets=ranked(db,p,task)
     candidates=graph.get('candidates',[])

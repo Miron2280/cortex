@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS clones(fid INTEGER, symbol TEXT, line INTEGER, digest
 CREATE INDEX IF NOT EXISTS by_hash ON clones(digest);
 CREATE INDEX IF NOT EXISTS clone_file ON clones(fid);
 """
-VERSION = 8
+VERSION = 9
 
 
 def discard(db, fid):

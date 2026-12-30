@@ -95,6 +95,8 @@ def _resolve(db, p, ref) -> dict:
         return dict(result, gap="ambiguous" if hits else "missing")
     row = hits[0]
     result.update(line=row["line"], provider=row["provider"], blob=row["oid"])
+    if row["provider"].startswith(("guarded:", "local:")):
+        return dict(result, gap="context_required")
     if not row["expression"]:
         return dict(result, gap="unsupported")
     from cortex.business.groups import Metric
@@ -278,7 +280,7 @@ def report(db, p, concept="", scope="", offset=0, only_open=False):
         items=items[offset : offset + 10],
         next_offset=offset + 10 if len(items) > offset + 10 else None,
         total=len(items),
-        basis="Explicit scopes. Use business_candidates for unassigned source hints.",
+        basis="Explicit scopes. For automatic drafts and unresolved findings use business_cards.",
     )
 
 
@@ -319,6 +321,14 @@ def review_hints(db, p, path="", task="", question="", paths=()):
                         seen.add(item["concept"])
         for item in hints:
             item["next"] = "business_candidates"
+    from cortex.business import memory
+
+    auto = memory.hints(db, p, question=question, path=path, paths=paths)
+    hints = (
+        [h for h in hints if h["status"] in BLOCKING]
+        + auto
+        + [h for h in hints if h["status"] not in BLOCKING]
+    )
     for item in hints:
         if item["status"] in BLOCKING:
             item["caution"] = "Verify the applicable rule before acting."
@@ -337,6 +347,20 @@ def atlas_rows(db, p) -> dict:
         ]
         if item["sources"]:
             items.append(item)
+    from cortex.business import memory
+
+    assigned = {(i["concept"], i["scope"]) for i in items}
+    for card in memory._current(db, p["name"]):
+        if card["sources"] and (card["concept"], card["scope"]) not in assigned:
+            items.append(
+                dict(
+                    memory.summary(card),
+                    sources=[
+                        {k: s[k] for k in ("path", "line", "name")}
+                        for s in card["sources"]
+                    ],
+                )
+            )
     items.sort(key=lambda i: i["status"] not in BLOCKING)
     return dict(items=items[:48], limited=len(items) > 48)
 

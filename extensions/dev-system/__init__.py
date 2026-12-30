@@ -57,6 +57,12 @@ def classify(user_message):
         words += re.findall(r'(?i)(?:кто (?:вызывает|использует)\s+|`)([^\W\d]\w{1,63})(?![\w/\\-]|\.\w)',text)
     names=[s for s in words if not re.search(r'(?i)secret|token|key|auth|passw|credential|парол|секрет|токен|ключ|\d{5}',s)]
     names.sort(key=lambda t:('_' not in t and not any(x.isupper()for x in t),len(t)))
+    # Only a fixed topic, never a copy of the user's wording.
+    for tag,pattern in (('grades',r'\bгрейд|\bценообразован|установк\w* цен'),
+                        ('margin',r'\bмарж'),('commission',r'\bкомисси'),
+                        ('gross_profit',r'\bвалов\w* прибыл'),('conversion',r'\bконверси')):
+        if re.search(pattern,text,re.I):
+            names.insert(0,tag)
     return dict(route='graph' if graph else 'packet' if many else 'git',names=list(dict.fromkeys(names))[:12])
 
 

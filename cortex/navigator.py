@@ -122,9 +122,10 @@ from cortex.agents import reuse
 
 from cortex.universal import links,witness
 
-from cortex.business import catalog, registry as business
+from cortex.business import catalog, feeds, memory as metric_memory, registry as business
 
-READ={'business':business.report,'business_candidates':catalog.candidates,
+READ={'business_cards':metric_memory.report,'business_debt_history':metric_memory.history,
+      'business_probe':metric_memory.probe,'business_external':feeds.browse,'business':business.report,'business_candidates':catalog.candidates,
       'business_history':catalog.timeline,'business_diff':business.what_if,
       'business_suggestions':business.leads,'depth':links.depth,'facts':links.facts,'bridge':links.bridge,'recheck':witness.recheck,'scopes':witness.hints,
       'suggestions':learning.candidates,'connections':learning.connections,'locate':locations.locate,'packet':reuse.bundle,'practice':mentoring.practice,'memory':mentoring.history,'review':change_review.review,
@@ -158,7 +159,8 @@ def read_head(db,name,action,kwargs):
     # Явные снимки и записи никогда не переназначаются на другой коммит.
     auto = action in ('context','search','inspect','impact','quality') and kwargs.get('mode')!='snapshot'
     if action=='workbench' and kwargs.get('operation') in ('map','contracts','pyrefs','review','checkpoint','packet','locate','recheck','depth','facts','bridge','scopes',
-            'business','business_candidates','business_suggestions','business_diff'):
+            'business','business_candidates','business_suggestions','business_diff',
+            'business_cards','business_debt_history','business_probe','business_external'):
         auto=True
     return continuity.ensure(db,name) if auto else None
 

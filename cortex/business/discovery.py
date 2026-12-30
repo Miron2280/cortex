@@ -486,7 +486,53 @@ def _parse(language, text):
     return tree.root_node, read
 
 
-def _syntax(language, text, out):
+def _nested(path, language, root, read, out):
+    # Separate evidence channel. A branch is not an executable definition of a rule.
+    from cortex.business.vocabulary import classify, eligible
+
+    if language not in (
+        "python",
+        "javascript",
+        "typescript",
+        "tsx",
+        "bsl",
+    ) or not eligible(path):
+        return
+    seen = {(r["name"], r["line"]) for r in out.rows}
+    for node in _nodes(root):
+        if node.type not in {
+            "assignment",
+            "variable_declarator",
+            "assignment_statement",
+        }:
+            continue
+        left = _field(node, "name") or _field(node, "left")
+        right = _field(node, "value") or _field(node, "right")
+        if not left or not right or left.end_byte - left.start_byte > 240:
+            continue
+        name, line = read(left), node.start_point.row + 1
+        if (name, line) in seen or not _identifier(name) or not classify(name, path):
+            continue
+        conditional = right.type in ("conditional_expression", "ternary_expression")
+        if conditional:
+            # Keep only the arithmetic arm of an explicit missing-value fallback.
+            args = right.named_children
+            if len(args) != 3 or read(args[2]) not in ("null", "None"):
+                continue
+            right = args[0 if language == "python" else 1]
+        if right.end_byte - right.start_byte > 700:
+            continue
+        part = _Results(out.provider)
+        part.add(name, read(right), line)
+        if part.rows:
+            if len(out.rows) >= 64:
+                raise _Limit
+            row = part.rows[0]
+            row["provider"] = ("guarded:" if conditional else "local:") + out.provider
+            out.rows.append(row)
+
+
+def _syntax(language, text, out, signals=""):
     root, read = _parse(language, text)
     # Retry a bare marker as a comment only if the original syntax was invalid.
     if root.has_error and "@metric" in text and language in _LANGUAGES and language != "markdown":
@@ -509,9 +555,11 @@ def _syntax(language, text, out):
         for node in _nodes(root):
             if node.type in _COMMENTS:
                 out.annotation(read(node), node.start_point.row + 1)
+    if signals:
+        _nested(signals, language, root, read, out)
 
 
-def discover(path: str, text: str) -> tuple[list[dict], list[str]]:
+def discover(path: str, text: str, *, signals=False) -> tuple[list[dict], list[str]]:
     """Return at most 64 source-local candidates and short, non-source-bearing issues."""
     if type(path) is not str or type(text) is not str or "\0" in text:
         return [], ["invalid"]
@@ -527,7 +575,7 @@ def discover(path: str, text: str) -> tuple[list[dict], list[str]]:
             out.provider = "skd"
             _skd(text, out)
         elif language in _LANGUAGES or (language in _COMMENT_ONLY and "@metric" in text):
-            _syntax(language, text, out)
+            _syntax(language, text, out, path if signals else "")
         elif "@metric" in text:
             # With no grammar, only accept a dedicated annotation file, never scan arbitrary strings.
             lines = text.split("\n")

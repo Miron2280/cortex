@@ -93,6 +93,14 @@ def prompt(db,p,cfg,team,thread,data,numbers):
     title={'graph':'граф связей Cortex (статические кандидаты, не факт исполнения)',
            'packet':'единая выборка Cortex','git':'точечный Git'}[route]
     text=budget_text(db,p,cfg,route,numbers,title)
+    from cortex.business import memory
+    labels=' '.join(k for k in data.get('names',[])[:12] if isinstance(k,str) and permitted(k))
+    if labels:
+        cards=memory.hints(db,p,question=labels)
+        if cards:
+            pairs=', '.join(c['concept']+'/'+c['scope'] for c in cards[:3])
+            text+='Черновики business_cards: '+pairs+'. Сверь исходники и business_external до правки; это не эталоны. '
+
     if refs:
         text+='Начни с read_file по координатам: '+', '.join(refs)+'. Не ищи известный путь повторно. Проверь актуальный код перед изменением. '
     peers=shared(db,p,team,thread)

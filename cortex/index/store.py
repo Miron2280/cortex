@@ -8,7 +8,7 @@ from pathlib import Path
 
 from cortex.universal.registry import EXTENSIONS,allowed,packs,suffix
 from cortex.universal.store import MAX_BYTES, SCHEMA as universal
-from cortex.business import catalog
+from cortex.business import catalog, memory
 
 EXT = set(EXTENSIONS)
 PRIVATE = re.compile(r'(?i)secret|credential|password|private[_-]?key|\.env|\.min\.|(?:^|/)(?:vendor|node_modules|dist|build|fixtures)/')
@@ -51,7 +51,7 @@ def connect(folder):
     from cortex.integrations import source_lookup
     from cortex.release import exchange
     from cortex.quality import runtime_probe
-    db.executescript(catalog.SCHEMA+universal+graph.SCHEMA+SCHEMA+automatic+behavior_schema+panel_schema+client_schema+reuse_schema+debt.SCHEMA+studies.SCHEMA+workqueue.SCHEMA+evidence.SCHEMA+flow.SCHEMA+gitlab_ci.SCHEMA+discovery.SCHEMA+products.SCHEMA+assembly.SCHEMA+source_lookup.SCHEMA+exchange.SCHEMA+runtime_probe.SCHEMA)
+    db.executescript(memory.SCHEMA+catalog.SCHEMA+universal+graph.SCHEMA+SCHEMA+automatic+behavior_schema+panel_schema+client_schema+reuse_schema+debt.SCHEMA+studies.SCHEMA+workqueue.SCHEMA+evidence.SCHEMA+flow.SCHEMA+gitlab_ci.SCHEMA+discovery.SCHEMA+products.SCHEMA+assembly.SCHEMA+source_lookup.SCHEMA+exchange.SCHEMA+runtime_probe.SCHEMA)
     return db
 
 
@@ -145,6 +145,7 @@ def index(db, name, directory, revision, *, guard=None):
                     catalog.replace(db,name,sha,path,raw,oid=oid)
                     db.execute('INSERT INTO docs(rowid,path,body) VALUES(?,?,?)',(rid,path,body))
         catalog.remove_orphans(db,name,sha)
+        memory.refresh(db,name,sha)
         if guard:
             guard()
         elif db.execute('SELECT 1 FROM follow_head WHERE project=?',(name,)).fetchone():

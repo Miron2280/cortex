@@ -132,7 +132,10 @@ def task_status(db,p,task,offset=0):
             evidence.attach(db,p,board,result)
     for event in board.gates.values():
         evidence.attach(db,p,board,event)
-    return dict(**info,next=control.get('next'),job=(control.get('assignment') or {}).get('id'),workspace=workspace(p)['state'],goal=board.goal,items={k:dict(**board.items[k],state=board.state(board.items[k]))
+    from cortex.business.memory import hints
+    topic=' '.join([board.goal, *(board.items[k]['text'] for k in keys[:24])])[:3000]
+    tips=hints(db,p,question=topic)[:4] if topic.strip() else []
+    return dict(**info,business=tips,next=control.get('next'),job=(control.get('assignment') or {}).get('id'),workspace=workspace(p)['state'],goal=board.goal,items={k:dict(**board.items[k],state=board.state(board.items[k]))
         for k in keys[offset:offset+8]},next_offset=offset+8 if offset+8<len(keys) else None,
         decisions=board.decisions[-3:],release=board.gates,closure=board.closed,
         evidence_source='inspect evidence.origin: reported, local checks, GitLab, operator')

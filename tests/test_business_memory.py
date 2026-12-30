@@ -1,0 +1,174 @@
+from cortex.business import feeds, memory
+from cortex.business.evidence_sources import columns, report_schema
+from cortex.business.vocabulary import classify
+from cortex.navigator import call
+from tests import test_business
+from tests.test_local import RepoCase
+
+
+class Automatic(RepoCase):
+    sha: str
+    p: object
+    commit_files = test_business.Lifecycle.commit_files
+
+    def setUp(self):
+        super().setUp()
+        self.commit_files(
+            **{
+                "pricing_wb.py": "def compute(price, fee, cost, rate):\n    g1 = price - fee - cost\n    g2_fact = g1 - rate\n    return g2_fact\n",
+                "wb.ts": "export function compute(price,fee,cost,rate) {const g1 = price - fee - cost; const g2Fact = ok ? g1 - rate : null; const g2Norm = g1 - 1; return g2Fact}",
+                "size.py": "width = height * 2\ng1 = width * 3\n",
+                "test_math.py": "margin = width - height\n",
+            }
+        )
+
+    def invoke(self, op, **kw):
+        return call(self.db, "workbench", "demo", operation="business_" + op, params=kw)
+
+    def details(self):
+        return self.invoke("cards", concept="grade2", scope="general_wb_fact")
+
+    def test_auto(self):
+        items = self.invoke("cards")["items"]
+        self.assertEqual(len(items), 3)
+        card = self.details()
+        self.assertEqual(card["aliases"], ["g2Fact", "g2_fact"])
+        self.assertEqual(card["variations"], 1)
+        self.assertTrue(card["draft"])
+        self.assertEqual(
+            card["depends_on"], [{"concept": "grade1", "scope": "general_wb"}]
+        )
+        self.assertNotEqual(classify("grade2_percent"), classify("grade2"))
+        self.assertEqual(classify("грейд_2"), classify("gp_grade2"))
+        self.assertFalse(classify("g1", "graphics"))
+        self.assertTrue(
+            call(self.db, "context", "demo", task="грейды")["business"][0]["draft"]
+        )
+        self.assertEqual(
+            self.db.execute("select count(*) from biz_log").fetchone()[0], 0
+        )
+        for op in ("feed", "review", "decide"):
+            with self.assertRaises((ValueError, TypeError)):
+                self.invoke(op)
+
+    def test_debt(self):
+        self.refresh()
+        self.assertEqual(self.details()["revision"], 1)
+        with self.db:
+            memory.review(
+                self.db,
+                self.p,
+                self.sha,
+                "grade2",
+                "general_wb_fact",
+                1,
+                "Owner",
+                "Distinct variants expected",
+            )
+        self.assertFalse(self.details()["reasons"])
+        self.commit_files(
+            **{
+                "pricing_wb.py": "def compute(g1,rate):\n    g2_fact = g1 + rate\n    return g2_fact\n"
+            }
+        )
+        self.assertIn("different_formulas", self.details()["reasons"])
+        params = {"concept": "grade2", "scope": "general_wb_fact"}
+        rows = [{"g1": 4, "rate": 2}]
+        with self.assertRaises(ValueError):
+            self.invoke("probe", revision=1, rows=rows, **params)
+        result = self.invoke("probe", revision=3, rows=rows, **params)
+        self.assertEqual(result["different"], 1)
+        self.commit_files(**{"pricing_wb.py": None, "wb.ts": None})
+        self.assertIn("source_missing", self.details()["reasons"])
+        self.assertEqual(len(self.invoke("debt_history", **params)["items"]), 4)
+        with self.db:
+            memory.review(
+                self.db,
+                self.p,
+                self.sha,
+                "grade2",
+                "general_wb_fact",
+                4,
+                "Owner",
+                "Retired",
+            )
+        self.refresh()
+        self.assertEqual(self.details()["revision"], 5)
+
+    def test_prompt_discloses_only_categories(self):
+        import runpy
+        from pathlib import Path
+
+        from cortex.agents.routing import prompt
+
+        path = Path(__file__).resolve().parents[1] / "extensions/dev-system/__init__.py"
+        classify_task = runpy.run_path(str(path))["classify"]
+        args = classify_task("Сравнить грейды для покупателя Иванова")
+        self.assertNotIn("Иванова", str(args))
+        message = prompt(
+            self.db,
+            self.p,
+            {"cap": 100, "workers": 1, "task": ""},
+            "team",
+            "thread",
+            args,
+            {"used": 0, "measured": 0, "calls": 0},
+        )
+        self.assertIn("business_cards", message)
+        self.assertIn("grade2", message)
+        self.assertNotIn("price - fee", message)
+
+    def test_external(self):
+        rows = columns(
+            [("finance", "rollup", "gp_grade2"), ("logs", "grid", "px_width")]
+        )
+        self.assertEqual(len(rows), 1)
+        data = {
+            "provider": "clickhouse",
+            "previous": "",
+            "revision": "a",
+            "state": "partial",
+            "items": rows,
+        }
+        with self.db:
+            feeds.write(self.db, self.p, self.sha, data)
+        self.assertEqual(self.details()["external"]["total"], 1)
+        self.assertIn("external_change", self.details()["reasons"])
+        self.assertEqual(
+            self.invoke("external", concept="grade2")["checks"][0]["state"], "partial"
+        )
+        with self.assertRaises(ValueError):
+            feeds.write(self.db, self.p, self.sha, data)
+        with self.assertRaises(ValueError):
+            feeds.write(
+                self.db,
+                self.p,
+                self.sha,
+                dict(data, items=[dict(rows[0], raw="private")]),
+            )
+        with self.assertRaises(ValueError):
+            feeds.write(self.db, self.p, "0" * 40, data)
+        self.assertEqual(
+            self.db.execute("SELECT count(*) FROM biz_feed_log").fetchone()[0], 1
+        )
+
+    def test_report_and_filter(self):
+        trace = 'Факт ("Валовая Грейд 1") = 0\nФакт = Сумма(Цена)\n - Сумма(Затраты)\n'
+        self.assertEqual(
+            report_schema("Report", trace)[0]["expression"], "sum(Цена) - sum(Затраты)"
+        )
+        self.assertNotIn(
+            "expression",
+            report_schema("Report", trace.replace("Факт =", "Факт = ВЫБОР"))[0],
+        )
+        self.assertEqual(
+            memory._normalized("price / 100.0")["shape"],
+            memory._normalized("price/100")["shape"],
+        )
+        self.assertNotEqual(
+            memory._normalized("price*2")["shape"],
+            memory._normalized("price*3")["shape"],
+        )
+        self.assertEqual(self.invoke("cards", concept="missing")["total"], 0)
+        with self.assertRaises(ValueError):
+            self.invoke("probe", concept="", scope="", revision=1, rows=[])
