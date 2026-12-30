@@ -7,7 +7,7 @@ Follow a request from [dev.py](../dev.py) through [navigator.py](navigator.py). 
 | Package | Responsibility | Start reading | Test |
 | --- | --- | --- | --- |
 | [index](index/) | Git snapshots, definitions and call edges | [store](index/store.py) · [graph](index/graph.py) | [Index](../tests/test_local.py) |
-| [workflow](workflow/) | Tasks, decisions and next actions | [tasks](workflow/tasks.py) · [flow](workflow/flow.py) | [Journal](../tests/test_tasks.py) |
+| [workflow](workflow/) | Tasks, decisions and next actions | [tasks](workflow/tasks.py) · [flow](workflow/flow.py) · [catalog](workflow/workspaces.py) | [Journal](../tests/test_tasks.py) · [catalog](../tests/test_workspace_library.py) |
 | [agents](agents/) | Routing, behavior controls and metering | [behavior](agents/behavior.py) · [usage](agents/usage.py) | [Policy](../tests/test_behavior.py) |
 | [business](business/) | Metric observations, differences, human decisions and CI | [registry](business/registry.py) · [guide](../docs/business.md) | [Lifecycle](../tests/test_business.py) |
 | [quality](quality/) | Checks, execution and evidence | [evidence](quality/evidence.py) | [Evidence](../tests/test_evidence.py) |

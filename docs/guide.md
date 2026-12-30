@@ -62,62 +62,35 @@ The index and graph work without Hermes or a separate graph generator. The Herme
 
 The policy is off by default. Observation, guidance and guards are different modes. Guards constrain specific tool use, not the provider's final bill. To compare behavior, keep the same model, task and starting commit, repeat both modes and reject mismatched patches or failed checks. Report fresh input, output and cache reads separately; include child agents. The [pilot](../scripts/pilot.py) is an optional, environment-specific example. Running its generated agent commands can use paid quota. It is not part of the quick start or CI.
 
-### Register new repositories on first use
-
-The separate [cortex-enroll](../extensions/cortex-enroll) hook is **off by default**. It watches no folders. On a direct Desktop or CLI message it checks the session directory and its parents for an eligible Git root. It never uses a path from the prompt. After the first commit it indexes HEAD and enables `follow` and `guide` (30,000 tokens, one worker; guidance only). It does not create commits, register existing projects again or change their policies. The `dev-system` plugin handles subsequent updates on use, not on a timer.
-
-Use a trusted Cortex clone at `%USERPROFILE%/dev-system` with `uv sync --locked` and the default Windows Hermes profile. Use Git for Windows in `%LOCALAPPDATA%/Programs/Git` or `%ProgramFiles%/Git`. Start with a current local database: on a fresh install run `uv run --locked python dev.py --project cortex-demo index . HEAD` once from this clone. Do not copy someone else's database. Install the matching `dev-system` plugin first. The commands below are for **new** plugin directories, not an upgrade. If a folder already exists, preserve its settings and review differences instead of overwriting it.
-
-```powershell
-Set-Location "$env:USERPROFILE/dev-system"
-$plugins = "$env:LOCALAPPDATA/hermes/plugins"
-New-Item -ItemType Directory -Force $plugins | Out-Null
-foreach ($name in 'dev-system', 'cortex-enroll') {
-    if (Test-Path "$plugins/$name") { throw "Already installed: $name" }
-}
-Copy-Item -Recurse extensions/dev-system $plugins
-Copy-Item -Recurse extensions/cortex-enroll $plugins
-hermes plugins enable dev-system --no-allow-tool-override
-```
-
-Review [roots.example.json](../extensions/cortex-enroll/roots.example.json) before enabling. Save your selection as `roots.json` **in the installed plugin folder only**. All four keys are required. Paths use `/` and are relative to your home. Use narrow, trusted folders, not the home directory, downloads or repositories from strangers. `trees` allows descendants at any depth; `direct` only immediate child repositories; `exclude` wins. The listed containers themselves are not candidates. No settings file means no automatic enrollment. Set `panel` to `true` only if you also want local Desktop projections, which may contain working diffs. The sample leaves this off.
-
-```powershell
-$addon = "$plugins/cortex-enroll"
-Copy-Item "$addon/roots.example.json" "$addon/roots.json"
-notepad "$addon/roots.json"
-# After reviewing and saving the file:
-hermes plugins validate $addon
-hermes plugins enable cortex-enroll --no-allow-tool-override
-```
-
-Open a new chat **in** the repository, not a home chat mentioning its name. For example, with the sample settings, open `~/work/beacon` with a committed file. After the first turn check `uv run --locked python dev.py workbench health '{}'` from the Cortex clone. Registration uses a random `repo-` ID, never the directory name. If the Desktop data folder is missing, the project registers without a panel. Use the actual project ID from the first hint or list with `--project NAME workbench health '{}'`; compare the SHA with `git rev-parse HEAD` in the project. Allow a large first index to finish. Use `overlay` to inspect uncommitted changes. A parent directory is not a security sandbox: only allow repositories you trust to open with Git. Primary checkouts only; links, worktrees, submodules, directories for private data and unsupported Git configuration (including custom filters) are skipped or refused.
-
-Put `.cortex-noindex` at a repository root before first use to opt out. `hermes plugins disable cortex-enroll` stops new registrations; it does not erase existing data. To stop following a registered project use `uv run --locked python dev.py --project NAME follow disable SHA` with its indexed SHA. If Desktop was unavailable during registration, start Desktop and run `uv run --locked python dev.py --project NAME panel enable SHA` after verifying the project and HEAD. Use `panel refresh SHA` only for an already enabled panel.
-
 ### Find a workspace before starting another one
 
-This opt-in catalog is separate from Git indexing. With `cortex-enroll` installed, run the commands below from the trusted Cortex clone in the default Windows profile. The local database and `roots.json` must already exist. Upgrade the core and the plugin together without replacing your settings.
+The optional catalog accepts explicit local entries. Cortex does not discover folders, read client history, or register projects from prompts. Without a catalog the normal Git and project creation commands work unchanged. A catalog entry is not a Git index or a grant of access.
 
-```powershell
-$library = "$env:LOCALAPPDATA/hermes/plugins/cortex-enroll/library.py"
-$python = ".venv/Scripts/python.exe"
-& $python -IB -X utf8 $library refresh --sessions
-& $python -IB -X utf8 $library list
-& $python -B -X utf8 dev.py workbench workspace_lookup '{"text":"lantern"}'
+A trusted **local Python caller** can publish a complete snapshot. The caller owns `workspace-policy.json` next to `local.db`: a regular, nonempty file of at most 16 KiB, not a link. Cortex compares its exact bytes by digest; it does not interpret the contents. Use a distinct data directory for each policy. This example uses a disposable data directory and a sample folder:
+
+```python
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from cortex.index.store import connect
+from cortex.workflow import workspaces as ws
+
+with TemporaryDirectory() as tmp:
+    data = Path(tmp).resolve()
+    root = data / "sample"
+    root.mkdir()  # A disposable stand-in for a selected folder.
+    (data / "workspace-policy.json").write_text('{"revision": 1}', encoding="utf-8")
+    with closing(connect(data)) as db:
+        policy = ws.policy_digest(db)
+        entry = ws.Entry(root, ws.identity(root), "Example", aliases=("lantern",))
+        ws.replace_catalog(db, [entry], policy=policy)
+        print(ws.lookup(db, "lantern"))
 ```
 
-`refresh` inventories trusted folders only. A Git root, README or supported project marker identifies a candidate. The scanner skips worktrees, excluded or redirected directories and `.cortex-noindex`. It never runs project code, initializes a folder or registers it for automatic indexing. `--sessions` is an explicit one-time local join: count direct, non-hidden sessions in this profile whose working directory, Git root or structured file/working-directory arguments point inside an existing candidate. Messages and command strings are not searched. No transcript or session ID is copied. Plain `refresh` preserves those counts without reopening history. Re-run it when folders or settings change.
+Pass **all** permitted folders each time: missing entries are removed, an empty iterable clears the catalog, and failed updates roll back. The producer must enforce its own scope, capture the policy digest before selection and change the policy when that scope changes. A missing or changed policy invalidates an existing catalog and blocks duplicate-sensitive creation until the producer refreshes it. Older installations must have their external adapter publish against the data-local policy. Never publish the data directory, policy or private labels. There is no catalog write operation over MCP.
 
-For names you use in conversation, optionally put `library.local.json` beside the installed `roots.json` and refresh. Keys are home-relative; metadata does not grant access. These files and the database are private. The following is an example, not a required folder:
-
-```json
-{"work/beacon":{"label":"Beacon","summary":"Route planner","aliases":["lantern","route planner"]}}
-```
-
-A direct message in the home chat can now suggest a local match. It never switches folders or grants authorization. `workbench workspace_lookup {text}` needs no `project`: it matches whole names and alias phrases, ignoring case and punctuation. Use generic keys such as `demo`, `app` or `project` alone, not as part of a sentence. It returns opaque references, not private labels or paths. Use `library.py show REF` locally to check the path and description. `resume` means verify the registered project and HEAD; `open` means verify an existing checkout before opening it; `files` means leave Git alone. For `ask`, resolve the ambiguity with the user. For `check` or `refresh`, check the original path and configuration. An absent match alone is not consent to create anything.
-
-For a genuinely new product, follow the [approved blueprint workflow](ru/greenfield.md). Only after confirmation, run `& $python -IB -X utf8 $library new KEY FINGERPRINT` with `projects` in `trees` or `direct`. This refreshes the catalog, refuses collisions and uses the existing materializer in `~/projects/KEY`. It creates a local contract, initial Git commit, snapshot, follow and guide, not a remote repository. The optional panel follows your settings. A second call cannot overwrite the first folder.
+Use `workbench workspace_lookup {"text":"lantern"}` without a project. It matches whole names and alias phrases, ignoring punctuation and case. Common terms such as `demo` match only alone. Results contain opaque references and, for a registered match, the project ID. `ask` requires a choice; `check` or `refresh` requires verification. A miss does not prove that no folder exists. Check the target and approved blueprint before `materialize`. The caller chooses the parent directory and whether to enable follow.
 
 ## Code map
 
