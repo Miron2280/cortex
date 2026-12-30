@@ -9,6 +9,7 @@ Follow a request from [dev.py](../dev.py) through [navigator.py](navigator.py). 
 | [index](index/) | Git snapshots, definitions and call edges | [store](index/store.py) · [graph](index/graph.py) | [Index](../tests/test_local.py) |
 | [workflow](workflow/) | Tasks, decisions and next actions | [tasks](workflow/tasks.py) · [flow](workflow/flow.py) | [Journal](../tests/test_tasks.py) |
 | [agents](agents/) | Routing, behavior controls and metering | [behavior](agents/behavior.py) · [usage](agents/usage.py) | [Policy](../tests/test_behavior.py) |
+| [business](business/) | Metric observations, differences, human decisions and CI | [registry](business/registry.py) · [guide](../docs/business.md) | [Lifecycle](../tests/test_business.py) |
 | [quality](quality/) | Checks, execution and evidence | [evidence](quality/evidence.py) | [Evidence](../tests/test_evidence.py) |
 | [release](release/) | Assembly, delivery and release gates | [delivery](release/delivery.py) | [Delivery](../tests/test_delivery.py) |
 | [integrations](integrations/) | MCP clients and optional bridges | [clients](integrations/clients.py) | [Clients](../tests/test_clients.py) |

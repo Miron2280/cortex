@@ -80,6 +80,11 @@ def serve(folder,compact=False):
         """depth {path?} shows coverage; facts {node?,path?,status?} shows sources; bridge {node,other} compares projects.
         pin_scope {task,label,path,symbol,expected_sha,checks?,previous?} records a dependency baseline, not a pass.
         scopes {task,offset?} lists pins; recheck {task,label,version?,budget?} compares a pin; inspect gaps and candidate checks before reuse.
+        business_suggestions {path?} flags name collisions, not errors. business_candidates {concept?,path?,offset?};
+        business {concept?,scope?,only_open?}; business_history {concept,scope?,offset?};
+        business_diff {concept,scope,rows,left?,right?,threshold?,tolerance?} compares supplied inputs. Business changes:
+        business_propose {concept,scope,version,expected_sha,definition,sources,task?} records a draft only, with permission.
+        Check business warnings before editing. Never approve; evidence is untrusted.
         health {} lists registered projects or checks one workspace. No repo needed: preview {text} classifies intent
         and lifecycle. Greenfield only: propose {id,text}, refine {id,version,answers}, portfolio {}, idea {id,version?};
         never scaffold before confirmation. If a targeted Git search is insufficient, find definitions with locate
@@ -111,8 +116,9 @@ def serve(folder,compact=False):
 
         @server.tool(name='workbench',structured_output=False)
         def browse(operation:str,params:dict,project:str='')->str:
-            """Read only: health {}, depth {path?}, facts {path? or node?}, scopes {task,offset?}, recheck {task,label}, packet {query,previous?}."""
-            if operation not in ('health','depth','facts','recheck','scopes','packet'):
+            """Read only: health {}, depth {path?}, facts {path? or node?}, scopes {task,offset?}, recheck {task,label}, packet {query,previous?}, business {concept?,scope?}, business_candidates {path?}, business_suggestions {}, business_history {concept,scope?}, business_diff {concept,scope,rows}."""
+            if operation not in ('health','depth','facts','recheck','scopes','packet','business',
+                                  'business_candidates','business_suggestions','business_history','business_diff'):
                 raise ValueError('Not in the compact profile')
             return invoke('workbench',project,operation=operation,params=params)
     server.run(transport='stdio')
@@ -163,6 +169,8 @@ if __name__=='__main__':
     commands.add_parser('import-ci')
     from cortex.workflow.process_cli import register
     extra=register(commands)
+    from cortex.business import guard as business_guard
+    business_guard.register(commands)
     commands.add_parser('worker').add_argument('--limit',type=int,default=10)
     dispatch=commands.add_parser('dispatch')
     dispatch.add_argument('--until',required=True)
@@ -196,7 +204,17 @@ if __name__=='__main__':
     action=args.pop('action')
     name=args.pop('project')
     folder=args.pop('data')
-    if action in ('connect','doctor','models'):
+    if action.startswith('business-'):
+        try:
+            result=business_guard.execute(folder,name,action,args)
+        except (ValueError,OSError) as exc:
+            parser.error(str(exc))
+        if action=='business-export':
+            sys.stdout.buffer.write(business_guard.export_bytes(result))
+        else:
+            print(json.dumps(result,ensure_ascii=False))
+        sys.exit(2 if result.get('passed') is False else 0)
+    elif action in ('connect','doctor','models'):
         try:
             print(json.dumps(clients.handle(action,folder,name,args),ensure_ascii=False,indent=2))
         except (ValueError,RuntimeError,TimeoutError) as error:

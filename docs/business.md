@@ -1,0 +1,55 @@
+# Business rules that evolve with the code
+
+Cortex records **observations**, not policy. Index a registered Git project (one refresh is needed after upgrading to index v7). The first scan seeds candidates. Later index operations append additions and removals at the observed revisions, including changed formulas. They do not reconstruct commits that were never indexed. Closing a task is neither required nor sufficient for approval.
+
+## Как пополняется история
+
+1. `index` фиксирует, где встречалась формула. Выводы `business_suggestions` по одинаковому имени — повод проверить смысл, а не обвинение в ошибке. Поиск по разным именам требует привязки источников.
+2. `business_propose` связывает определения в черновик. У одного понятия могут быть разные назначения: например, `plan` и `actual`. Владелец определяет допустимую базу, период, единицы, округление и уровень агрегации. При необходимости привяжите `task`.
+3. `business_diff` отвечает на вопрос «изменится ли решение на одних и тех же входных данных?». В обычном режиме результат не сохраняется. `business-sample` по явной команде сохраняет только сводку. Разница — не доказательство убытка.
+4. Решение с объяснением принимает человек в локальном терминале. Смена формулы или файла не переписывает прошлое. Прежнее решение и устаревшие сводки не считаются новой проверкой.
+
+Две истории: `business_history {concept}` — наблюдения по имени из исходников, `business_history {concept,scope}` — версии черновика, сравнения и решения. Для разных имён смотрите также историю конкретных источников. Время в SQLite — UTC, момент наблюдения, а не дата начала действия бизнес-правила. Ничего не пишется в исходники, учётную систему или цены.
+
+## Reproduce a disagreement
+
+Use a disposable clean Git project with `plan.py` containing `def yield_rate(q, cap): return q / cap * 100` and `report.py` containing `def yield_rate(q, cap, downtime): return q / (cap - downtime) * 100`. Commit both. From Cortex, keep the same private data directory **outside** the source checkout. Replace `SHA` below with the full commit ID of the example project. The following shell shorthand assumes `uv sync --locked`.
+
+```sh
+cx() { uv run --locked python dev.py --data /path/to/state --project demo "$@"; }
+cx index /path/to/example SHA
+cx workbench business_suggestions '{}'
+cx workbench business_candidates '{"concept":"yield_rate"}'
+cx workbench business_propose '{"concept":"yield_rate","scope":"shift","version":0,"expected_sha":"SHA","task":"capacity","definition":{"title":"Output rate","purpose":"Review capacity","unit":"percent","grain":"station per shift"},"sources":[{"path":"plan.py","name":"yield_rate"},{"path":"report.py","name":"yield_rate"}]}'
+cx workbench business_diff '{"concept":"yield_rate","scope":"shift","rows":[{"q":72,"cap":100,"downtime":20}],"threshold":"80"}'
+cx workbench business '{"concept":"yield_rate","scope":"shift"}'
+```
+
+The sample gives **72% and 90%**, crossing the 80% target. The two formulas can be legitimate for different purposes. Ask which one governs this decision; do not silently make them equal. `left` and `right` are zero-based source indices (defaults 0 and 1). Delta is right minus left. `different` counts absolute differences above `tolerance` (default zero); `flips` counts changes to `value >= threshold` independently of tolerance. `sign_changes` includes transitions through zero. `missing` includes missing or null operands and division by zero. No missing value is silently set to zero. Use decimal strings for exact input; the interpreter uses decimal arithmetic and half-up rounding, not a particular runtime’s float or rounding semantics. It never executes project code.
+
+`business {}` lists scopes, `business {"only_open":true}` shows outstanding decisions. `business_candidates`, `business_suggestions`, `business` and `business_history` accept `offset`; follow `next_offset` until null. Filter candidates by `path` or original `concept`. Keep a short title, purpose, unit and grain; optional fields are `period`, `owner`, `basis` and `rounding`. Definitions describe intended comparability; Cortex does not convert currencies, reconcile accounting periods or validate those assertions. Use separate scopes for non-comparable inputs. `context` surfaces a bounded selection by task, names and nearby files. `review` shows snapshot hints, not a live verdict on the diff. For edits use `context` in `overlay` mode; for acceptance index a clean commit. An exported Atlas map shows bound source locations, concept, scope, status and comparison counts, not sample rows or decisions. Check the output before sharing.
+
+## Evidence and limits
+
+- Names are leads. Explicitly map aliases using a Git binding such as `{"path":"report.py","name":"utilization","rename":{"units":"q","hours":"cap"}}`. A binding is unique by exact file and name. An ambiguous definition, removed file, missing parse or invalid mapping cannot silently replace a bound source. A source may be listed once per scope; use up to eight bindings and 256 scopes per project. Proposal `version` is the current ledger version, starting at zero. Read the version again after any write. Approvals lock edits until reopened.
+- Git discovery covers selected arithmetic assignments/returns, SQL aliases, BSL, 1C data composition XML fields, simple Markdown definitions and explicit `@metric rate = units / capacity` comments where supported. It is not a compiler or general natural-language parser. Not every file or expression is covered. Discovery skips files above 512,000 bytes, caps candidates at 64 per file and can miss dynamic SQL, control flow, helpers, joins, runtime configuration, upstream changes outside the pinned files and unusual encodings. Unavailable expressions appear blank or as a coverage gap. `files_with_gaps` is not a completeness guarantee. Inspect `depth` and the actual source. Folder/ZIP scans alone do not maintain the business ledger.
+- To document a separately checked report without importing an environment, use a binding like `{"external":"Summary section 2","revision":"edition-3","expression":"q / cap * 100"}`. This is a manual assertion, not a live connection. External revisions do not refresh themselves and cannot pass the Git-only CI gate. Prefer tracked sanitized exports. Do not send sensitive inputs, personal data or proprietary source through a model. The project database includes expression history; protect it like the source code. Automatic masking is not a guarantee. A host or model client may log requests.
+- Expressions are limited to 350 characters and a bounded arithmetic grammar: identifiers, decimal literals, `+ - * /`, parentheses, `abs`, `min`, `max`, `round`. Shape comparison preserves operation order; it is not algebraic proof. Supply 1–500 rows. For `sum` and `avg`, supply explicit groups: `{"rows":[{"group":[{"q":5,"cap":10},{"q":90,"cap":90}]}]}`. `SUM(q)/SUM(cap)*100` gives 95, `AVG(q/cap)*100` gives 75. A mixed comparison with a scalar side needs its own `values` object alongside `group`. No automatic grouping, nested aggregates or mixing raw columns and aggregate expressions inside one formula. Up to 500 detail rows in total. A missing operand invalidates the whole group. Supply the intended SQL or report population yourself, including filters, null policy and joins.
+
+## Keep a decision and check it in CI
+
+The existing MCP `workbench` exposes the reads above in full and compact profiles. Only the full profile offers drafts. Saving comparison counts and approving are local CLI actions, never MCP actions. Keep inputs out of shell history; use UTF-8 JSON on stdin for a saved comparison. The input file contains the same parameters as `business_diff` plus `version` (1 after initial proposal). Up to 1 MB. Only the latest comparison summary is current; earlier entries and decisions remain in history. A measurement event records the inputs’ formula snapshot under `observed`; a reviewed reference stays pinned even if that file has subsequently changed.
+
+```sh
+cx business-sample SHA < private-sample.json
+cx workbench business_history '{"concept":"yield_rate","scope":"shift"}'
+cx business-decide SHA yield_rate shift 2 exception reviewer 'Both bases explicitly allowed here' --reference 0
+cx business-check SHA
+cx business-export SHA > /protected/rules.json
+```
+
+`business-decide` shows the exact snapshot and requires interactive confirmation. The owner is a declared label, not authentication. Choose `approve` to require all bound formulas to match the reference, `exception` to permit those specific differences, or `reopen` to change the scope. A nonconforming formula does **not** become valid when a reference is selected. Review the current inputs, paths, policy and any gaps first. This is a local review workflow, not tamper-proof storage or authorization for business operations.
+
+In CI install a trusted copy of Cortex, index the candidate checkout with the same project name in a new private data directory, then run `cx business-check SHA --baseline < /protected/rules.json`. Supply the baseline independently of the change being checked. Protect it using CI permissions like a reviewed policy file: it names paths, bindings and content fingerprints; it is not signed. The project must opt into this step. The export is compact UTF-8 (1 MB including its final newline). Preserve these bytes when redirecting it. If an older indexer changes the shared database, refresh the project with this release before approval. An interrupted discovery retries on the next index without recording a false deletion. No existing CI job is silently modified.
+
+`OBSERVED` is a draft with one observed shape; `REVIEW` means different structures, `CONFLICT` a measured discrepancy, `INCOMPLETE` insufficient data, `REGRESSION` source drift or deviation from the approved shape. Only `APPROVED` and the exact `EXCEPTION` pass. Missing, dirty, empty or nonmatching states fail closed. File fingerprints are conservative: even moving a definition or editing a comment in its file can require review. The check covers only bound files and names, not every new use or transitive dependency. Use [scope pins](universal.md) for neighboring code.

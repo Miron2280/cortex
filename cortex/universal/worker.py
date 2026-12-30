@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+from typing import Any
 from cortex.universal.model import Analysis, Fact
 from cortex.universal.registry import language, literal
 
@@ -54,8 +55,13 @@ def analyze(path, text, pack):
 def main():
     for line in sys.stdin.buffer:
         try:
-            results = analyze(*json.loads(line))
-            value = json.dumps([asdict(it) for it in results], ensure_ascii=True)
+            request_args = json.loads(line)
+            if isinstance(request_args,dict):
+                from cortex.business.discovery import discover
+                value=json.dumps(discover(request_args['path'],request_args['masked']),ensure_ascii=True)
+            else:
+                results = analyze(*request_args)
+                value = json.dumps([asdict(it) for it in results], ensure_ascii=True)
             if len(value) > 12_000_000:
                 value = 'null'
         except Exception as exc:
@@ -74,11 +80,13 @@ def stop():
     if child:
         child.kill()
         child.wait(timeout=4)
-        child.stdin.close()
-        child.stdout.close()
+        if child.stdin is not None:
+            child.stdin.close()
+        if child.stdout is not None:
+            child.stdout.close()
 
 
-def request(path, text, pack):
+def _request(path, text, pack, metrics=False) -> Any:
     global _child
     root = Path(__file__).resolve().parents[2]
     with _lock:
@@ -96,9 +104,13 @@ def request(path, text, pack):
         timer.daemon = True
         timer.start()
         try:
-            child.stdin.write(json.dumps([path, text, pack]).encode() + b'\n')
+            assert child.stdin is not None and child.stdout is not None
+            arguments = dict(path=path,masked=text) if metrics else [path,text,pack]
+            child.stdin.write(json.dumps(arguments).encode() + b'\n')
             child.stdin.flush()
             payload = json.loads(child.stdout.readline(12_000_002))
+            if metrics:
+                return payload if isinstance(payload,list) and len(payload)==2 else ([],['parse_failed'])
             if not isinstance(payload, list):
                 return [Analysis(language(path), issues=['provider_failed'])]
             for row in payload:
@@ -106,6 +118,16 @@ def request(path, text, pack):
             return [Analysis(**item) for item in payload]
         except (OSError, ValueError, TypeError):
             stop()
+            if metrics:
+                return [],['parse_failed']
             return [Analysis(language(path), issues=['provider_timeout_or_exit'])]
         finally:
             timer.cancel()
+
+
+def request(path,text,pack) -> list[Analysis]:
+    return _request(path,text,pack)
+
+
+def discover_masked(path,text):
+    return _request(path,text,None,metrics=True)

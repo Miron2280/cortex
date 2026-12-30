@@ -216,8 +216,9 @@ def add_question(result,board,hints,add):
     if question and add('ask_next',question['ask_next'],single=True):
         if 'question_id' in question:
             add('question_id',question['question_id'],single=True)
-        if 'fork' in question:
-            add('fork',{k:question['fork'][k] for k in ('gap','options')},single=True)
+        fork=question.get('fork')
+        if isinstance(fork,dict):
+            add('fork',{k:fork[k] for k in ('gap','options')},single=True)
     return question
 
 
@@ -335,6 +336,10 @@ def context(db,p,task,budget=4000,task_id='',mode='worktree',expected_sha=''):
     add_query(result,header,budget,mode,query,graph,journal)
     add=collector(result,header,budget)
 
+    from cortex.business.registry import review_hints
+    paths = [r['path'] for r in definitions+candidates+hits['code'][:2]]
+    for warning in review_hints(db,p,task=task_id,question=task,paths=paths)[:3]:
+        add('business',warning)
     for note in journal.get('witnesses',[]):
         add('witnesses',note)
     for item in definitions+candidates:

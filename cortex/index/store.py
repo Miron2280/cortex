@@ -8,6 +8,7 @@ from pathlib import Path
 
 from cortex.universal.registry import EXTENSIONS,allowed,packs,suffix
 from cortex.universal.store import MAX_BYTES, SCHEMA as universal
+from cortex.business import catalog
 
 EXT = set(EXTENSIONS)
 PRIVATE = re.compile(r'(?i)secret|credential|password|private[_-]?key|\.env|\.min\.|(?:^|/)(?:vendor|node_modules|dist|build|fixtures)/')
@@ -50,7 +51,7 @@ def connect(folder):
     from cortex.integrations import source_lookup
     from cortex.release import exchange
     from cortex.quality import runtime_probe
-    db.executescript(universal+graph.SCHEMA+SCHEMA+automatic+behavior_schema+panel_schema+client_schema+reuse_schema+debt.SCHEMA+studies.SCHEMA+workqueue.SCHEMA+evidence.SCHEMA+flow.SCHEMA+gitlab_ci.SCHEMA+discovery.SCHEMA+products.SCHEMA+assembly.SCHEMA+source_lookup.SCHEMA+exchange.SCHEMA+runtime_probe.SCHEMA)
+    db.executescript(catalog.SCHEMA+universal+graph.SCHEMA+SCHEMA+automatic+behavior_schema+panel_schema+client_schema+reuse_schema+debt.SCHEMA+studies.SCHEMA+workqueue.SCHEMA+evidence.SCHEMA+flow.SCHEMA+gitlab_ci.SCHEMA+discovery.SCHEMA+products.SCHEMA+assembly.SCHEMA+source_lookup.SCHEMA+exchange.SCHEMA+runtime_probe.SCHEMA)
     return db
 
 
@@ -82,6 +83,7 @@ def changes(db,name,root,sha):
     rules=packs(db,name)
     skipped=0
     ready = {r[0] for r in db.execute('SELECT a.fid FROM cx_analysis a JOIN files f ON f.rowid=a.fid '
+                                      'JOIN biz_index b ON b.project=f.project AND b.path=f.path AND b.oid=f.oid '
                                       'WHERE f.project=? AND a.version=?',(name,graph.VERSION))}
     changed, count = [], 0
     for record in git(root,'ls-tree','-rlz',sha).rstrip('\0').split('\0'):
@@ -140,7 +142,9 @@ def index(db, name, directory, revision, *, guard=None):
                     rid = db.execute('INSERT INTO files VALUES (?,?,?,?)',
                         (name,path,oid,category(path))).lastrowid
                     body=graph.update(db,rid,path,raw,rules.get(suffix(path)))
+                    catalog.replace(db,name,sha,path,raw,oid=oid)
                     db.execute('INSERT INTO docs(rowid,path,body) VALUES(?,?,?)',(rid,path,body))
+        catalog.remove_orphans(db,name,sha)
         if guard:
             guard()
         elif db.execute('SELECT 1 FROM follow_head WHERE project=?',(name,)).fetchone():

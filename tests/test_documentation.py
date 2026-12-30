@@ -62,6 +62,8 @@ class Documentation(unittest.TestCase):
                     names = re.findall(r'<a name="([^"]+)"', content)
                     names.extend(t.lower().replace(' ', '-') for t in re.findall(r'^#+ (.+)$', content, re.M))
                     self.assertIn(anchor, names, (page, dest))
+        for path in ('docs/business.md','cortex/business/catalog.py','cortex/business/guard.py'):
+            self.assertTrue(approved(path) and (ROOT/path).is_file())
         for path in ('CITATION.cff', 'llms.txt', 'examples/beacon.py'):
             self.assertTrue(approved(path))
             self.assertIn(AUTHOR, (ROOT / path).read_text(encoding='utf-8'))

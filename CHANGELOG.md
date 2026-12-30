@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Business rules](docs/business.md): refresh the Git index once for version 7. Track observed formulas separately from reviewed decisions, compare scalar and grouped outcomes, and check approved sources on a clean revision. The Atlas shows conflicts without storing sample rows in the map.
+
 - Rebuild older indexes once to apply YAML list redaction and built-in analyzer precedence. Saved packs for newly supported extensions are retained but inactive. Desktop links remain readable for legacy Python and TypeScript snapshots before reindexing.
 - Track a task's static dependency scope with `pin_scope`. Recompute it with `recheck` after an index refresh. See removed edges, changed tests and a path to changed dependencies in the next session. A matching footprint is not an approval.
 - Added local multi-language and domain analysis, CLI-only evidence imports, in-memory folder/ZIP analysis, literal language packs, `depth`, `facts`, `bridge`, and coverage in the existing map. Indexing now includes common configuration formats; review exclusions and permissions before use.

@@ -40,17 +40,57 @@ const names = {
     module: 'Модули',
     http: 'HTTP',
     sql: 'Таблицы',
+    concept: 'Бизнес-понятия',
+    business_status: 'Статусы понятий',
   },
   type = (n) => names[n.kind] || n.kind
+const states = new Map()
+function addBusiness(layer) {
+  if (!layer) return 'Только коммит.'
+  let conflicts = 0, regressions = 0
+  for (const n of layer.nodes) {
+    A.nodes.push(n)
+    A.counts[n.kind] = (A.counts[n.kind] || 0) + 1
+    if (n.kind === 'business_status') states.set(n.status, n.name)
+    else if (n.status === 'CONFLICT') conflicts++
+    else if (n.status === 'REGRESSION') regressions++
+  }
+  // Предупреждение не должно теряться на последней странице исходящих связей.
+  A.edges.unshift(...layer.edges)
+  let note = 'Код из коммита, бизнес-понятия из локального реестра.'
+  if (conflicts) note += ' Конфликты: ' + conflicts + '.'
+  if (regressions) note += ' Регрессии: ' + regressions + '.'
+  if (layer.limited) note += ' Часть понятий или источников не показана.'
+  return note
+}
+const basis = addBusiness(A.business)
 const locationOf = (n) => n.path + (n.line ? ':' + n.line : '')
-const info = (n) => type(n) + (n.path ? ' · ' + locationOf(n) : '')
+function info(n) {
+  if (n.kind === 'concept') return [type(n), n.scope, states.get(n.status)].filter(Boolean).join(' · ')
+  if (n.kind === 'business_status') return type(n) + ' · ' + n.status
+  return type(n) + (n.path ? ' · ' + locationOf(n) : '')
+}
+function impact(n) {
+  if (n.kind !== 'concept') return null
+  const variants = 'Вариантов: ' + (n.variations ?? '—') + ' · '
+  if (!n.compared) return p(variants + (n.compared === 0 ? 'Нет сопоставленных строк' : 'Нет данных о сравнении'))
+  return p(variants + 'Сравнено строк: ' + n.compared + ' · Расхождений: ' + (n.different ?? '—') +
+    ' · Переходов через порог: ' + (n.flips ?? '—'))
+}
 const ins = A.nodes.map(() => []),
   outs = A.nodes.map(() => [])
+const text = A.nodes.map((n) =>
+  (n.status ? [n.name, n.scope, n.status, states.get(n.status)].join(' ') : n.name + ' ' + n.path).toLowerCase(),
+)
 for (let [s, t, r, l] of A.edges) {
+  if (A.nodes[t].kind === 'concept') {
+    const alias = r.slice('source:'.length)
+    text[t] += ' ' + (alias + ' ' + A.nodes[s].path).toLowerCase()
+    r = 'Источник: ' + alias
+  } else if (A.nodes[t].kind === 'business_status') r = 'Статус'
   outs[s].push([t, r, l])
   ins[t].push([s, r, l])
 }
-const text = A.nodes.map((n) => (n.name + ' ' + n.path).toLowerCase())
 let current = A.nodes.findIndex((n) => n.name === D.focus)
 if (current < 0)
   current = Math.max(
@@ -146,7 +186,8 @@ function graph() {
     A.nodes.length.toLocaleString('ru') +
       ' узлов · ' +
       A.edges.length.toLocaleString('ru') +
-      ' связей. Повторы сгруппированы. Только коммит. Направление: источник → адресат. Каталог не обязательно соответствует отдельному сервису.',
+      ' связей. Повторы сгруппированы. ' + basis +
+      ' Направление: источник → адресат. Каталог не обязательно соответствует отдельному сервису.',
   )
   if (!A.nodes.length) return
   let n = A.nodes[current],
@@ -156,7 +197,7 @@ function graph() {
     summary = p(''),
     left = stack(),
     right = stack()
-  query.placeholder = 'Имя, путь, маршрут или таблица'
+  query.placeholder = A.counts.concept ? 'Имя, путь, маршрут, таблица, понятие или статус' : 'Имя, путь, маршрут или таблица'
   query.setAttribute('aria-label', 'Поиск узла')
   filter.setAttribute('aria-label', 'Тип узла')
   filter.add(new Option('Все типы', ''))
@@ -209,10 +250,11 @@ function graph() {
       'grid',
       stack(summary, list),
       stack(
-        box(actions, map),
+        box(actions, map, impact(n)),
         details(
           'Покрытие и ограничения карты',
           p('Уровень анализа по файлам. Фрагментарный разбор не доказывает отсутствие зависимостей.'),
+          A.business ? p('Разные варианты расчёта могут давать одинаковый результат. Расхождения и переходы через порог относятся только к сопоставленным строкам.') : null,
           ...(A.coverage?.languages ?? []).map(({ language, level, files, partial }) =>
             row(bold(language), tag(['текст', 'структура', 'синтаксис', 'семантика', 'предметные связи'][level] ?? 'факты'),
               mut('файлов: ' + files + ' · с ограничениями: ' + partial)),
