@@ -244,8 +244,19 @@ def refresh(db, plugin, *, sessions=False):
         previous = list(
             db.execute("SELECT root,ref,stamp,sessions FROM workspace_catalog ORDER BY ref")
         )
-        before = {Path(row[0]): row[1:] for row in previous}
-        retained = set()
+        # Prefer the spelling observed on disk. Remove obsolete case variants before changing
+        # a UNIQUE text key, in this same transaction. Never combine unrelated identities.
+        spelling = {path: str(path) for path in folders}
+        before = {}
+        for raw, ref, stamp, n in previous:
+            path = Path(raw)
+            if path in folders and (path not in before or raw == spelling[path]):
+                before[path] = (ref, stamp, n)
+        retained = {entry[0] for entry in before.values()}
+        for _, ref, _, _ in previous:
+            if ref not in retained:
+                db.execute("DELETE FROM workspace_terms WHERE ref=?", (ref,))
+                db.execute("DELETE FROM workspace_catalog WHERE ref=?", (ref,))
         for path, (kind, description, stamp) in folders.items():
             plugin.require(stamp and store.identity(path) == stamp)
             info = details.get(path, {})
@@ -253,22 +264,16 @@ def refresh(db, plugin, *, sessions=False):
             aliases = list(info.get("aliases", []))
             if path in known:
                 aliases.append(known[path])
-            retained.add(
-                store.record(
-                    db,
-                    path,
-                    kind,
-                    info.get("label", path.name),
-                    info.get("summary", description),
-                    aliases,
-                    n,
-                    previous=before,
-                )
+            store.record(
+                db,
+                path,
+                kind,
+                info.get("label", path.name),
+                info.get("summary", description),
+                aliases,
+                n,
+                previous=before,
             )
-        for _, ref, _, _ in previous:
-            if ref not in retained:
-                db.execute("DELETE FROM workspace_terms WHERE ref=?", (ref,))
-                db.execute("DELETE FROM workspace_catalog WHERE ref=?", (ref,))
         db.execute("INSERT OR REPLACE INTO workspace_scan VALUES(1,?)", (digest,))
     return {
         "total": len(folders),

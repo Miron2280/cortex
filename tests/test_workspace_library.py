@@ -358,6 +358,19 @@ class Library(unittest.TestCase):
         hit = self.find("beacon")
         self.assertEqual(hit["action"], "resume")
         self.assertEqual(hit["items"][0]["ref"], first)
+        name = hit["items"][0]["project"]
+        pair = self.db.execute(
+            "SELECT p.root,f.root FROM projects p JOIN follow_head f ON f.project=p.name WHERE p.name=?",
+            (name,),
+        ).fetchone()
+        self.assertEqual(pair[0], pair[1])
+        self.assertEqual(
+            call(self.db, "workbench", name, operation="depth", params={})["sha"],
+            git(upper, "rev-parse", "HEAD"),
+        )
+        self.command(upper, "commit", "--allow-empty", "-qm", "New HEAD")
+        self.assertEqual(continuity.ensure(self.db, name), git(upper, "rev-parse", "HEAD"))
+        self.assertEqual(continuity.ensure(self.db, name), git(upper, "rev-parse", "HEAD"))
         cfg = json.loads(self.config.read_text("utf8"))
         cfg["exclude"].append("work/BEACON")
         self.config.write_text(json.dumps(cfg), encoding="utf8")
@@ -379,3 +392,33 @@ class Library(unittest.TestCase):
         self.scan()
         self.assertEqual(self.find("demo")["action"], "open")
         self.assertEqual(self.find("show a demo")["action"], "none")
+
+    @unittest.skipUnless(os.name == "nt", "Windows existing case variants")
+    def test_existing_case_duplicates_removed_before_upsert(self):
+        self.scan()
+        original = self.find("beacon")["items"][0]["ref"]
+        for suffix in ("f", "0"):
+            with self.db:
+                duplicate = "ws-" + suffix * 16
+                self.db.execute(
+                    "INSERT INTO workspace_catalog SELECT ?,?,stamp,kind,label,summary,sessions FROM workspace_catalog WHERE ref=?",
+                    (duplicate, str(self.root.with_name("BEACON")), original),
+                )
+                self.db.execute("INSERT INTO workspace_terms VALUES(?,?)", ("stale", duplicate))
+            self.assertEqual(self.scan()["total"], 1)
+            self.assertEqual(self.find("beacon")["items"][0]["ref"], original)
+            self.assertEqual(self.find("stale")["action"], "none")
+            self.assertEqual(len(self.lib.show(self.db, self.w)), 1)
+
+    @unittest.skipUnless(os.name == "nt", "Windows working tree rename")
+    def test_follow_survives_case_only_rename_but_rejects_replacement(self):
+        name = self.w.enroll(self.root, self.w.rules(), self.w.datastore())["project"]
+        upper = self.root.with_name("BEACON")
+        self.root.rename(upper)
+        self.command(upper, "commit", "--allow-empty", "-qm", "Case rename")
+        self.assertEqual(continuity.ensure(self.db, name), git(upper, "rev-parse", "HEAD"))
+        self.assertEqual(continuity.ensure(self.db, name), git(upper, "rev-parse", "HEAD"))
+        upper.rename(self.home / "away")
+        enrollment.Enrollment().create(upper)
+        with self.assertRaises(ValueError):
+            continuity.ensure(self.db, name)

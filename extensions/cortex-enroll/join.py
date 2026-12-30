@@ -189,8 +189,13 @@ def safe_git(root):
 
 
 def defaults(db, root, name, stamp, panel):
+    # Match the exact path spelling persisted by the indexer, even for an upper-case alias.
+    from cortex.index.store import project
     from cortex.workflow.workspaces import enrolled
 
+    indexed = project(db, name)["root"]
+    require(Path(indexed) == root)
+    root = Path(indexed)
     enrolled(db, root, name)
     # INSERT only. All three rows and the entire snapshot commit or roll back together.
     db.execute(
