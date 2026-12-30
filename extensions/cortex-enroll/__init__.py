@@ -125,6 +125,8 @@ def register(ctx):
                 )
                 if result["panel"] == "pending":
                     text += " Панель пока не готова."
+                elif result["panel"] == "unavailable":
+                    text += " Desktop недоступен. Панель не включена."
                 return {"context": text}
         except (
             OSError,

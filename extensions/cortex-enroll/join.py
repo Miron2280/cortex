@@ -124,18 +124,16 @@ def known(root):
         return registered(db, root)
 
 
-def label(db, root):
-    suffix = hashlib.sha256(os.path.normcase(str(root)).encode()).hexdigest()[:12]
-    name = root.name.lower()
-    if not re.fullmatch("[a-z][a-z0-9_-]{0,30}", name) or re.search(
-        "[a-z0-9]{24}|auth|passwd|bearer|github|sk[-_]|gh[pousr]_|glpat|akia|eyj|xox", name
-    ):
-        name = "repo-" + suffix
-    used = {n.casefold() for (n,) in db.execute("SELECT name FROM projects")}
-    if name in used:
-        name += "-" + suffix
-    require(name not in used)
-    return name
+def panel_available(db):
+    from cortex.visualization import panel_store
+
+    if not os.environ.get("APPDATA") or not panel_store.installed(db):
+        return False
+    try:
+        panel_store.location()
+    except (ValueError, RuntimeError, OSError):
+        return False
+    return True
 
 
 def safe_git(root):
@@ -201,20 +199,24 @@ def enroll(root, config, file):
         db.execute("PRAGMA foreign_keys=ON")
         if registered(db, root):
             return {"state": "exists"}
-        name = label(db, root)
+        # Directory names can contain customer data. Only the local registry needs the path.
+        name = "repo-" + secrets.token_hex(8)
         stamp = continuity.identity(str(root))
         mark = safe_git(root)
         require(Path(git(root, "rev-parse", "--show-toplevel")) == root)
+        if git(root, "rev-parse", "--show-superproject-working-tree"):
+            return {"state": "skipped"}
         try:
             sha = git(root, "rev-parse", "--verify", "HEAD^{commit}")
         except subprocess.CalledProcessError:
             return {"state": "empty"}
         require(re.fullmatch("[0-9a-f]{40}(?:[0-9a-f]{24})?", sha))
-        panel = config["panel"] and panel_store.installed(db) and bool(os.environ.get("APPDATA"))
+        panel = config["panel"] and panel_available(db)
 
         def fresh():
             # Called twice under the indexer's BEGIN IMMEDIATE; race losers never change a policy.
-            require(not registered(db, root) and name == label(db, root))
+            require(not registered(db, root))
+            require(not git(root, "rev-parse", "--show-superproject-working-tree"))
             require(config == rules() and discover(root, config) == root and file == datastore())
             require(stamp == continuity.identity(str(root)) and mark == safe_git(root))
             require(git(root, "rev-parse", "--verify", "HEAD") == sha)
@@ -238,7 +240,7 @@ def enroll(root, config, file):
             if registered(db, root):
                 return {"state": "exists"}
             raise
-        state = "off"
+        state = "unavailable" if config["panel"] else "off"
         if panel:
             state = "pending"
             try:

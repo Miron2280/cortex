@@ -90,17 +90,18 @@ class Enrollment(unittest.TestCase):
         inner = self.root / "src"
         inner.mkdir()
         result = self.enter(inner)
-        self.assertEqual((result["project"], result["files"], result["panel"]), ("alpha", 1, "off"))
+        name = result["project"]
+        self.assertEqual((result["files"], result["panel"]), (1, "off"))
         self.assertTrue(self.worker.known(self.root))
         self.assertFalse(self.worker.known(other))
-        self.assertEqual(behavior.policy(self.db, "alpha")["mode"], "guide")
+        self.assertEqual(behavior.policy(self.db, name)["mode"], "guide")
         second = self.enter(other)
-        self.assertRegex(second["project"], r"^alpha-[0-9a-f]{12}$")
+        self.assertNotEqual(second["project"], name)
         self.assertEqual(self.enter(self.root)["state"], "exists")
         (self.root / "code.py").write_text("def changed(): pass\n", encoding="utf-8")
-        self.assertEqual(continuity.ensure(self.db, "alpha"), result["sha"])
+        self.assertEqual(continuity.ensure(self.db, name), result["sha"])
         self.command(self.root, "commit", "-qam", "Delta")
-        self.assertEqual(continuity.ensure(self.db, "alpha"), git(self.root, "rev-parse", "HEAD"))
+        self.assertEqual(continuity.ensure(self.db, name), git(self.root, "rev-parse", "HEAD"))
         self.assertEqual(project(self.db, second["project"])["sha"], second["sha"])
         self.assertEqual(
             [
@@ -110,18 +111,19 @@ class Enrollment(unittest.TestCase):
                     "JOIN files ON files.rowid=symbols.fid ORDER BY project"
                 )
             ],
-            [("alpha", "changed"), (second["project"], "initial")],
+            sorted([(name, "changed"), (second["project"], "initial")]),
         )
 
     def test_manual_choices_survive(self):
-        sha = self.enter(self.root)["sha"]
-        behavior.configure(self.db, "alpha", "guard", sha, cap=500, workers=0)
-        old = behavior.policy(self.db, "alpha")
+        result = self.enter(self.root)
+        sha, name = result["sha"], result["project"]
+        behavior.configure(self.db, name, "guard", sha, cap=500, workers=0)
+        old = behavior.policy(self.db, name)
         self.assertEqual(self.enter(self.root)["state"], "exists")
-        self.assertEqual(behavior.policy(self.db, "alpha"), old)
-        continuity.configure(self.db, "alpha", "disable", sha)
+        self.assertEqual(behavior.policy(self.db, name), old)
+        continuity.configure(self.db, name, "disable", sha)
         self.assertEqual(self.enter(self.root)["state"], "exists")
-        self.assertIsNone(continuity.ensure(self.db, "alpha"))
+        self.assertIsNone(continuity.ensure(self.db, name))
 
     def test_refusal_and_no_parent_fallback(self):
         for path in (
@@ -226,6 +228,78 @@ class Enrollment(unittest.TestCase):
             self.enter(self.root)
         self.assertFalse(self.worker.known(self.root))
 
+    def test_auto_ids_do_not_disclose_a_directory_name(self):
+        from cortex.integrations.clients import health
+
+        path = self.home / "work/person-example-2025550143"
+        self.create(path)
+        result = self.enter(path)
+        self.assertRegex(result["project"], r"^repo-[0-9a-f]{16}$")
+        self.assertNotIn(path.name, json.dumps(result))
+        self.assertNotIn(path.name, json.dumps(health(self.local / "DevSystem", "")))
+        self.assertEqual(project(self.db, result["project"])["root"], str(path))
+
+    def test_missing_desktop_allows_disable(self):
+        cfg = json.loads(self.config.read_text("utf8"))
+        self.config.write_text(json.dumps({**cfg, "panel": True}), encoding="utf8")
+        with patch.dict(
+            os.environ, LOCALAPPDATA=str(self.local), APPDATA=str(self.home / "missing")
+        ):
+            result = self.enter(self.root)
+            name = result["project"]
+            panel_store.configure(self.db, name, "disable", result["sha"])
+            self.assertFalse(
+                continuity.configure(self.db, name, "disable", result["sha"])["follow"]
+            )
+            self.assertEqual(result["panel"], "unavailable")
+            self.assertIsNone(panel_store.status(self.db, name))
+            self.assertEqual(behavior.policy(self.db, name)["mode"], "off")
+
+    def test_old_style_submodule_with_git_directory(self):
+        module = self.root / "component"
+        self.create(module)
+        self.command(
+            self.root, "config", "--file", ".gitmodules", "submodule.component.path", "component"
+        )
+        self.command(
+            self.root, "config", "--file", ".gitmodules", "submodule.component.url", "./component"
+        )
+        self.command(self.root, "add", ".gitmodules")
+        self.command(
+            self.root,
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            "160000",
+            git(module, "rev-parse", "HEAD"),
+            "component",
+        )
+        self.command(self.root, "commit", "-qm", "Embedded component")
+        self.assertTrue((module / ".git").is_dir())
+        self.assertTrue(git(module, "rev-parse", "--show-superproject-working-tree"))
+        self.assertEqual(self.enter(module)["state"], "skipped")
+        self.assertFalse(self.worker.known(module))
+
+    def test_same_basename_competing_writers(self):
+        from cortex.index import store
+
+        other = self.home / "work/group/alpha"
+        self.create(other)
+        original = store.index
+        second = {}
+
+        def interleaved(*args, **kwargs):
+            with patch.object(store, "index", original):
+                second.update(self.enter(other))
+            return original(*args, **kwargs)
+
+        with patch.object(store, "index", side_effect=interleaved):
+            first = self.enter(self.root)
+        self.assertNotEqual(first["project"], second["project"])
+        for path, entry in ((self.root, first), (other, second)):
+            self.assertEqual(project(self.db, entry["project"])["root"], str(path))
+            self.assertEqual(behavior.policy(self.db, entry["project"])["mode"], "guide")
+
     def test_panel_is_separate_and_opt_in(self):
         roaming = self.home / "roaming"
         (roaming / "Hermes").mkdir(parents=True)
@@ -234,9 +308,10 @@ class Enrollment(unittest.TestCase):
         with patch.dict(os.environ, LOCALAPPDATA=str(self.local), APPDATA=str(roaming)):
             result = self.enter(self.root)
             self.assertEqual(result["panel"], "ready")
-            row = panel_store.status(self.db, "alpha")
+            name = result["project"]
+            row = panel_store.status(self.db, name)
             assert row is not None
             self.assertEqual(row["sha"], result["sha"])
             self.assertTrue(
-                panel_store.contents(panel_store.location(), panel_store.slot("alpha"), row["seed"])
+                panel_store.contents(panel_store.location(), panel_store.slot(name), row["seed"])
             )
