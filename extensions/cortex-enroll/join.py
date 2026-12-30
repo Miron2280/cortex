@@ -188,6 +188,28 @@ def safe_git(root):
     return hashlib.sha256(raw).digest()
 
 
+def defaults(db, root, name, stamp, panel):
+    # Match the exact path spelling persisted by the indexer, even for an upper-case alias.
+    from cortex.index.store import project
+    from cortex.workflow.workspaces import enrolled
+
+    indexed = project(db, name)["root"]
+    require(Path(indexed) == root)
+    root = Path(indexed)
+    enrolled(db, root, name)
+    # INSERT only. All three rows and the entire snapshot commit or roll back together.
+    db.execute(
+        "INSERT INTO follow_head(project,root,identity) VALUES(?,?,?)",
+        (name, str(root), stamp),
+    )
+    db.execute(
+        "INSERT INTO cx_policy(project,mode,cap,workers,task,epoch) VALUES(?,?,?,?,?,?)",
+        (name, "guide", 30000, 1, "", secrets.token_hex(10)),
+    )
+    if panel:
+        db.execute("INSERT INTO desktop_panels(project,focus) VALUES(?,?)", (name, ""))
+
+
 def enroll(root, config, file):
     from cortex.agents import continuity
     from cortex.index.store import git, index
@@ -221,21 +243,15 @@ def enroll(root, config, file):
             require(stamp == continuity.identity(str(root)) and mark == safe_git(root))
             require(git(root, "rev-parse", "--verify", "HEAD") == sha)
 
-        def defaults():
-            # INSERT only. All three rows and the entire snapshot commit or roll back together.
-            db.execute(
-                "INSERT INTO follow_head(project,root,identity) VALUES(?,?,?)",
-                (name, str(root), stamp),
-            )
-            db.execute(
-                "INSERT INTO cx_policy(project,mode,cap,workers,task,epoch) VALUES(?,?,?,?,?,?)",
-                (name, "guide", 30000, 1, "", secrets.token_hex(10)),
-            )
-            if panel:
-                db.execute("INSERT INTO desktop_panels(project,focus) VALUES(?,?)", (name, ""))
-
         try:
-            result = index(db, name, root, sha, guard=fresh, initialize=defaults)
+            result = index(
+                db,
+                name,
+                root,
+                sha,
+                guard=fresh,
+                initialize=lambda: defaults(db, root, name, stamp, panel),
+            )
         except ValueError:
             if registered(db, root):
                 return {"state": "exists"}

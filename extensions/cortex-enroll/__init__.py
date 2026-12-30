@@ -46,6 +46,54 @@ def start(root):
     )
 
 
+def home_hint(message):
+    """Only compare terms locally. Never send text, paths or untrusted labels to a worker."""
+    import hashlib
+    import re
+    from contextlib import closing
+
+    from .join import datastore
+
+    if not isinstance(message, str) or not message.strip() or len(message) > 3000:
+        return None
+    words = " " + " ".join(re.findall(r"[a-zа-я0-9]+", message.casefold().replace("ё", "е"))) + " "
+    with closing(sqlite3.connect(datastore().as_uri() + "?mode=ro", uri=True, timeout=0.25)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        if not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspace_scan'"
+        ).fetchone():
+            return None
+        scan = db.execute("SELECT rules FROM workspace_scan").fetchone()
+        if not scan:
+            return None
+        if scan[0] != hashlib.sha256(regular(HERE / "roots.json").read_bytes()).hexdigest():
+            return {
+                "context": "Cortex: изменились доверенные папки. До выбора проекта обнови локальный реестр."
+            }
+        refs = db.execute(
+            "SELECT DISTINCT ref FROM workspace_terms WHERE instr(?, ' '||term||' ')>0 OR term=? ORDER BY ref LIMIT 2",
+            (words, "=" + words.strip()),
+        ).fetchall()
+        if not refs:
+            if re.search(r"\b(создай|создадим|начнем|сделаем|разработай|create|start)\b", words):
+                return {
+                    "context": "Cortex: сначала refresh и workspace_lookup, затем portfolio и preview. Без подтверждения blueprint не создавай репозиторий."
+                }
+            return None
+        if len(refs) > 1:
+            return {
+                "context": "Cortex: несколько проектов. Проверь workbench workspace_lookup по названию и уточни выбор. Не переключайся и не создавай копию."
+            }
+        ref = refs[0][0]
+        if not re.fullmatch("ws-[a-f0-9]{16}", ref):
+            return None
+        return {
+            "context": "Cortex: совпадение "
+            + ref
+            + ". Проверь workbench workspace_lookup по названию и локальный library.py show по ref. Если проект подтверждён, продолжай в существующей папке. Не создавай копию или Git в старой папке."
+        }
+
+
 def register(ctx):
     get_hermes_home = import_module("hermes_constants").get_hermes_home
 
@@ -74,7 +122,11 @@ def register(ctx):
         ):
             return None
         try:
-            root = discover(ctx.session_cwd(), rules())
+            cwd = ctx.session_cwd()
+            config = rules()
+            if config and cwd and Path(cwd) == Path.home():
+                return home_hint(_.get("user_message"))
+            root = discover(cwd, config)
             if not root or known(root):
                 return None  # dev-system owns all registered projects, including opt-outs
             with lock:

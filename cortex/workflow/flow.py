@@ -26,6 +26,18 @@ CREATE INDEX IF NOT EXISTS flow_lookup ON work(project,task,job,created);
 
 
 def preview(db,p,text):
+    from cortex.workflow import workspaces
+    result: dict = classify_request(text)
+    if p is None and workspaces.enabled(db):
+        match = workspaces.lookup(db,text)
+        if match['items']:
+            result['workspace'] = match
+            if result['route']=='product':
+                result['route']='resolve_workspace'
+    return result
+
+
+def classify_request(text):
     require(isinstance(text,str) and 0<len(text.strip())<=600 and clean(text)==text,'Нужна краткая постановка без секретов')
     hints=assess(text) or {}
     if hints.get('read_only') or not hints or text.strip().endswith('?'):

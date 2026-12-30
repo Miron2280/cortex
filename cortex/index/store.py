@@ -1,4 +1,5 @@
 """Локальные снимки только явно зарегистрированных Git-проектов."""
+from contextlib import nullcontext
 import os
 import re
 import sqlite3
@@ -104,7 +105,7 @@ def changes(db,name,root,sha):
     return previous,changed,count
 
 
-def index(db, name, directory, revision, *, guard=None, initialize=None):
+def index(db, name, directory, revision, *, guard=None, initialize=None, locked=False):
     """An optional first-registration initializer shares the snapshot transaction."""
     if not re.fullmatch('[a-zA-Z0-9_-]{1,60}', name):
         raise ValueError('Некорректное имя проекта')
@@ -114,8 +115,11 @@ def index(db, name, directory, revision, *, guard=None, initialize=None):
     sha = git(root, 'rev-parse', '--verify', '--end-of-options', revision+'^{commit}')
     if not re.fullmatch('[a-f0-9]{40,64}',sha):
         raise ValueError('Не найден SHA')
-    with db:
-        db.execute('BEGIN IMMEDIATE')
+    if locked and (not db.in_transaction or initialize is None):
+        raise ValueError('Ожидалась транзакция создания проекта')
+    with nullcontext() if locked else db:
+        if not locked:
+            db.execute('BEGIN IMMEDIATE')
         if guard:
             guard()
         current = db.execute('SELECT root FROM projects WHERE name=?',(name,)).fetchone()

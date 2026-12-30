@@ -38,3 +38,4 @@ coverage.xml
 htmlcov/
 .ruff_cache/
 /extensions/cortex-enroll/roots.json
+/extensions/cortex-enroll/library.local.json

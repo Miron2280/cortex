@@ -38,7 +38,8 @@ def setting(db, p):
     row = db.execute('SELECT root,identity FROM follow_head WHERE project=?', (p['name'],)).fetchone()
     if not row:
         return None
-    if row[0] != p['root'] or row[1] != identity(p['root']):
+    if (Path(row[0]) != Path(p['root']) or row[1] != identity(p['root'])
+            or (row[0] != p['root'] and row[1] != identity(row[0]))):
         raise ValueError('Сменился каталог проекта. Проверьте регистрацию.')
     return row[1]
 
