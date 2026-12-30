@@ -180,6 +180,11 @@ def review(db,p,path='',mode='commit',offset=0,expected_sha='',fingerprint='') -
     require(not fingerprint or fingerprint==meta.get('fingerprint'),'Рабочие файлы изменились')
     require(scan_result['files'],'Нет доступного текстового изменения')
     item=scan_result['files'][0]
+    from cortex.business.registry import review_hints
+    business=review_hints(db,p,path=path)
+    if business:
+        item['business_snapshot']=business[:4]
+        item['more_business']=len(business)>4
     diff=item['diff']
     item.update(diff=diff[offset:offset+50],total=len(diff),next_offset=offset+50 if offset+50<len(diff) else None,
                 omitted=max(0,len(item['findings'])-20),findings=item['findings'][:20])

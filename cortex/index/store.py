@@ -8,6 +8,7 @@ from pathlib import Path
 
 from cortex.universal.registry import EXTENSIONS,allowed,packs,suffix
 from cortex.universal.store import MAX_BYTES, SCHEMA as universal
+from cortex.business import catalog
 
 EXT = set(EXTENSIONS)
 PRIVATE = re.compile(r'(?i)secret|credential|password|private[_-]?key|\.env|\.min\.|(?:^|/)(?:vendor|node_modules|dist|build|fixtures)/')
@@ -50,7 +51,7 @@ def connect(folder):
     from cortex.integrations import source_lookup
     from cortex.release import exchange
     from cortex.quality import runtime_probe
-    db.executescript(universal+graph.SCHEMA+SCHEMA+automatic+behavior_schema+panel_schema+client_schema+reuse_schema+debt.SCHEMA+studies.SCHEMA+workqueue.SCHEMA+evidence.SCHEMA+flow.SCHEMA+gitlab_ci.SCHEMA+discovery.SCHEMA+products.SCHEMA+assembly.SCHEMA+source_lookup.SCHEMA+exchange.SCHEMA+runtime_probe.SCHEMA)
+    db.executescript(catalog.SCHEMA+universal+graph.SCHEMA+SCHEMA+automatic+behavior_schema+panel_schema+client_schema+reuse_schema+debt.SCHEMA+studies.SCHEMA+workqueue.SCHEMA+evidence.SCHEMA+flow.SCHEMA+gitlab_ci.SCHEMA+discovery.SCHEMA+products.SCHEMA+assembly.SCHEMA+source_lookup.SCHEMA+exchange.SCHEMA+runtime_probe.SCHEMA)
     return db
 
 
@@ -119,7 +120,10 @@ def index(db, name, directory, revision, *, guard=None):
         if current and Path(current[0]) != root:
             raise ValueError('Это имя уже занято другим проектом')
         previous,changed,count=changes(db,name,root,sha)
+        modified={path for path,_ in changed}
         for r in previous.values():
+            if r['path'] not in modified:
+                catalog.replace(db,name,sha,r['path'],None)
             graph.discard(db,r['rowid'])
             db.execute('DELETE FROM docs WHERE rowid=?',(r['rowid'],))
             db.execute('DELETE FROM files WHERE rowid=?',(r['rowid'],))
@@ -140,6 +144,7 @@ def index(db, name, directory, revision, *, guard=None):
                     rid = db.execute('INSERT INTO files VALUES (?,?,?,?)',
                         (name,path,oid,category(path))).lastrowid
                     body=graph.update(db,rid,path,raw,rules.get(suffix(path)))
+                    catalog.replace(db,name,sha,path,raw)
                     db.execute('INSERT INTO docs(rowid,path,body) VALUES(?,?,?)',(rid,path,body))
         if guard:
             guard()

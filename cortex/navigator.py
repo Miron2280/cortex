@@ -122,14 +122,18 @@ from cortex.agents import reuse
 
 from cortex.universal import links,witness
 
-READ={'depth':links.depth,'facts':links.facts,'bridge':links.bridge,'recheck':witness.recheck,'scopes':witness.hints,
+from cortex.business import catalog, registry as business
+
+READ={'business':business.report,'business_candidates':catalog.candidates,
+      'business_history':catalog.timeline,'business_diff':business.what_if,
+      'business_suggestions':business.leads,'depth':links.depth,'facts':links.facts,'bridge':links.bridge,'recheck':witness.recheck,'scopes':witness.hints,
       'suggestions':learning.candidates,'connections':learning.connections,'locate':locations.locate,'packet':reuse.bundle,'practice':mentoring.practice,'memory':mentoring.history,'review':change_review.review,
       'checkpoint':checkpoints.checkpoint,'economy':continuity.economy,'map':engineering.neighborhood,'handover':engineering.continuity,
       'retrospective':engineering.retrospective,'pyrefs':pyrefs.references,'contracts':footprints.contracts,'efficiency':efficiency.compare,
       'probe':runtime_probe.last,'delivery':delivery.prepare,'sources':source_lookup.results,'bundle':assembly.bundle,'artifact':assembly.artifact,'deployment':gitlab_ci.deployment,'discover':discovery.discover,'gitlab':gitlab_ci.observation,'flow':flow.route,'inbox':flow.dashboard,'preview':flow.preview,'trace':developer.trace,
       'candidate':handoff.candidate,'runs':runs.history,'comparisons':research.comparisons,'owner':research.owner,'debt_history':debt.history,'coverage':evidence.coverage,'pipeline':evidence.pipeline,'debt':debt.report,'study':studies.study,'links':studies.links,
       'references':semantic.references,'jobs':workqueue.jobs,'queue':workqueue.status}
-WRITE={'pin_scope':witness.pin,'receipt':client_meter.receipt,'start':flow.start,'assign':flow.assign,'stop_run':runs.stop,'scan':debt.scan,'triage':debt.triage,'save_study':studies.save,'link':studies.link,
+WRITE={'business_propose':business.propose,'pin_scope':witness.pin,'receipt':client_meter.receipt,'start':flow.start,'assign':flow.assign,'stop_run':runs.stop,'scan':debt.scan,'triage':debt.triage,'save_study':studies.save,'link':studies.link,
        'enqueue':workqueue.enqueue,'cancel':workqueue.cancel}
 
 
@@ -153,7 +157,8 @@ ACTIONS = {'workbench':dispatch,'usage':usage,'quality':quality,'task_status':ta
 def read_head(db,name,action,kwargs):
     # Явные снимки и записи никогда не переназначаются на другой коммит.
     auto = action in ('context','search','inspect','impact','quality') and kwargs.get('mode')!='snapshot'
-    if action=='workbench' and kwargs.get('operation') in ('map','contracts','pyrefs','review','checkpoint','packet','locate','recheck','depth','facts','bridge','scopes'):
+    if action=='workbench' and kwargs.get('operation') in ('map','contracts','pyrefs','review','checkpoint','packet','locate','recheck','depth','facts','bridge','scopes',
+            'business','business_candidates','business_suggestions','business_diff'):
         auto=True
     return continuity.ensure(db,name) if auto else None
 

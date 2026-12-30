@@ -14,7 +14,7 @@ FIXED = {
     '.github/workflows/check.yml', '.github/SECURITY.md', '.github/CONTRIBUTING.md', 'server/cortex-mcp',
     'examples/beacon.py', 'cortex/index/semantic.cjs', 'cortex/navigator.py', 'cortex/__init__.py',
     'cortex/README.md', 'tests/__init__.py', 'tests/map_checks.py', 'scripts/__init__.py',
-    'docs/README.md', 'docs/guide.md', 'docs/publication.md', 'docs/architecture.md',
+    'docs/README.md', 'docs/guide.md', 'docs/business.md', 'docs/publication.md', 'docs/architecture.md',
     'docs/assets/cortex.svg',
 }
 LANGUAGES = ('ru','zh-CN','ja','de','es','pt-BR','fr')
@@ -27,7 +27,7 @@ FIXED.update('docs/ru/' + guide + '.md' for guide in (
 FIXED.update('scripts/' + name + '.py' for name in (
     'pilot','benchmark','public_snapshot','build_desktop','smoke','smoke_tasks'))
 FIXED.update({'docs/universal.md','docs/domain.md','docs/importers.md','docs/ru/onec.md'})
-PACKAGES = {'universal','index','agents','workflow','release','quality','integrations','visualization'}
+PACKAGES = {'business','universal','index','agents','workflow','release','quality','integrations','visualization'}
 EXCLUDED={'AGENTS.md','EVALUATION.md','LOCAL-RESULTS.md','PROCESS-RESULTS.md','GREENFIELD-RESULTS.md'}
 BLOCKED=re.compile(r'(?i)(?:[A-Z]:[\\/]+Users[\\/]+(?![<${])|/home/[a-z0-9._-]+/|'
                    r'-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----|'

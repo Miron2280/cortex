@@ -7,6 +7,21 @@ from cortex.index import footprints
 from cortex.quality.quality import blobs
 from cortex.index.store import clean, PRIVATE
 
+MAX_NODES = 150000
+MAX_EDGES = 400000
+MAX_CONCEPTS = 256
+MAX_BUSINESS_EDGES = 4096
+BUSINESS_STATES = {
+    'OBSERVED': 'Обнаружено',
+    'REVIEW': 'Нужна проверка',
+    'CONFLICT': 'Конфликт вариантов',
+    'APPROVED': 'Согласовано',
+    'EXCEPTION': 'Согласованное исключение',
+    'REGRESSION': 'Регрессия',
+    'INCOMPLETE': 'Недостаточно данных',
+    'UNKNOWN': 'Статус неизвестен',
+}
+
 
 def permitted(value):
     return (isinstance(value,str) and bool(value) and len(value)<=320 and clean(value)==value
@@ -47,14 +62,14 @@ class Atlas:
     def node(self,kind,name,path='',line=0):
         key=(kind,name,path,line)
         if key not in self.ids:
-            if len(self.nodes)>=150000:
+            if len(self.nodes)>=MAX_NODES:
                 raise ValueError('Карта слишком велика для локального просмотра')
             self.ids[key]=len(self.nodes)
             self.nodes.append(dict(kind=kind,name=name,path=path,line=line))
         return self.ids[key]
 
     def link(self,a,b,role,line=0):
-        if len(self.edges)>=400000:
+        if len(self.edges)>=MAX_EDGES:
             raise ValueError('Превышено ограничение связей')
         self.edges.add((a,b,role,line))
 
@@ -91,7 +106,73 @@ class Atlas:
             self.issues['parse_failure']+=1
 
 
+def _business_label(value):
+    from cortex.business.catalog import identifier
+    return permitted(value) and identifier(value)
+
+
+def _business_source(atlas,source):
+    if not isinstance(source,dict):
+        return None
+    path,line,name=map(source.get,('path','line','name'))
+    if not (isinstance(path,str) and path in atlas.paths and type(line) is int and 1<=line<=2**31
+            and isinstance(name,str) and _business_label(name)):
+        return None
+    return atlas.owner(path,line),'source:'+name,line
+
+
+def _business_counts(item):
+    def count(value):
+        return value if type(value) is int and 0<=value<=2**31 else None
+
+    counts={key:count(item.get(key)) for key in ('variations','compared','different','flips')}
+    for key in ('different','flips'):
+        if counts['compared'] is None or (counts[key] or 0)>counts['compared']:
+            counts[key]=None
+    return counts
+
+
+def _business_graph(atlas,rows):
+    # Desktop проверяет типы узлов cortex-map-1. Только HTML добавляет этот слой
+    # к основной карте; номера узлов относятся к объединённому списку.
+    nodes,edges=[],[]
+    states,seen={},set()
+    items=rows['items']
+    limited=bool(rows.get('limited')) or len(items)>MAX_CONCEPTS
+    budget=min(MAX_BUSINESS_EDGES,MAX_EDGES-len(atlas.edges))
+    for item in items[:MAX_CONCEPTS]:
+        if not isinstance(item,dict) or not isinstance(item.get('sources'),list):
+            limited=True
+            continue
+        name,scope,status=map(item.get,('concept','scope','status'))
+        if not _business_label(name) or not _business_label(scope) or (name,scope) in seen:
+            limited=True
+            continue
+        if not isinstance(status,str) or status not in BUSINESS_STATES:
+            status='UNKNOWN'
+        ident=len(atlas.nodes)+len(nodes)
+        room=budget-len(edges)-1  # Оставить связь со статусом даже при усечении.
+        if room<1 or ident+1+(status not in states)>MAX_NODES:
+            limited=True
+            break
+        candidates=[_business_source(atlas,s) for s in item['sources'][:room]]
+        sources={s for s in candidates if s is not None}
+        limited=limited or None in candidates or len(item['sources'])>room
+        if not sources:
+            limited=True
+            continue
+        seen.add((name,scope))
+        nodes.append(dict(kind='concept',name=name,scope=scope,path='',line=0,status=status,**_business_counts(item)))
+        if status not in states:
+            states[status]=ident+1
+            nodes.append(dict(kind='business_status',name=BUSINESS_STATES[status],path='',line=0,status=status))
+        edges.extend((src,ident,role,line) for src,role,line in sorted(sources))
+        edges.append((ident,states[status],'status',0))
+    return dict(nodes=nodes,edges=edges,limited=limited)
+
+
 def build(db,p):
+    from cortex.business.registry import atlas_rows
     from cortex.universal.links import family
     from cortex.universal.registry import language
     a=Atlas()
@@ -124,5 +205,9 @@ def build(db,p):
         a.contracts(path,raw.decode('utf-8','replace'))
     from cortex.universal.links import depth
     coverage=depth(db,p)
-    return dict(nodes=a.nodes,edges=sorted(a.edges),issues=dict(a.issues),coverage=coverage,
-                counts=dict(Counter(n['kind'] for n in a.nodes)),basis='Индекс Git. Модуль по каталогу, связи по синтаксису.')
+    graph=dict(nodes=a.nodes,edges=sorted(a.edges),issues=dict(a.issues),coverage=coverage,
+               counts=dict(Counter(n['kind'] for n in a.nodes)),basis='Индекс Git. Модуль по каталогу, связи по синтаксису.')
+    rows=atlas_rows(db,p)
+    if rows['items']:
+        graph['business']=_business_graph(a,rows)
+    return graph

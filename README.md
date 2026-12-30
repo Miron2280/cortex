@@ -72,6 +72,8 @@ Start with a short, size-limited context packet, then open the exact lines you n
 
 Trace calls across supported languages, including Go, Rust, C# and Java. Links are candidates, not runtime proof. [Pin a scope and see what changed under an earlier conclusion](docs/universal.md).
 
+[Compare business rules](docs/business.md) before changing a metric. An index records formula candidates; a person decides which definitions or exceptions apply. Compare sample outcomes without running project code.
+
 `impact → workbench map` · [graph.py](cortex/index/graph.py)
 
 </details>
