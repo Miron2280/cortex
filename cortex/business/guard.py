@@ -145,6 +145,11 @@ def check(db, p, baseline=None):
 
 
 def register(commands):
+    feed = commands.add_parser("business-feed")
+    feed.add_argument("expected_sha")
+    action_review = commands.add_parser("business-review")
+    for key in ("expected_sha", "concept", "scope", "revision", "owner", "reason"):
+        action_review.add_argument(key, type=int if key == "revision" else str)
     for action in ("business-export", "business-check", "business-decide", "business-sample"):
         cmd = commands.add_parser(action)
         cmd.add_argument("expected_sha")
@@ -176,6 +181,16 @@ def _stdin():
 def execute(folder, name, action, args):
     require(name, "Explicit project required")
     with closing(connect(folder)) as db:
+        if action in ("business-feed", "business-review"):
+            from cortex.business import feeds, memory
+
+            payload = _stdin() if action == "business-feed" else None
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                p = project(db, name)
+                if payload is not None:
+                    return feeds.write(db, p, args["expected_sha"], payload)
+                return memory.review(db, p, **args)
         if action == "business-decide":
             return decide(db, name, args)
         if action == "business-sample":

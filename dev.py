@@ -80,6 +80,9 @@ def serve(folder,compact=False):
         """depth {path?} shows coverage; facts {node?,path?,status?} shows sources; bridge {node,other} compares projects.
         pin_scope {task,label,path,symbol,expected_sha,checks?,previous?} records a dependency baseline, not a pass.
         scopes {task,offset?} lists pins; recheck {task,label,version?,budget?} compares a pin; inspect gaps and candidate checks before reuse.
+        business_cards {concept?,scope?,path?,offset?,only_open?}: automatic drafts and debt, separate from decisions.
+        business_external {concept?,offset?}; business_debt_history {concept,scope,offset?};
+        business_probe {concept,scope,revision,rows,left?,right?,threshold?} compares named fragments only.
         business_suggestions {path?} flags name collisions, not errors. business_candidates {concept?,path?,offset?};
         business {concept?,scope?,only_open?}; business_history {concept,scope?,offset?};
         business_diff {concept,scope,rows,left?,right?,threshold?,tolerance?,exposure_unit?} compares decisions. For exposure use {key,weight,inputs} rows and a threshold. Business changes:
@@ -116,9 +119,10 @@ def serve(folder,compact=False):
 
         @server.tool(name='workbench',structured_output=False)
         def browse(operation:str,params:dict,project:str='')->str:
-            """Read only: health {}, depth {path?}, facts {path? or node?}, scopes {task,offset?}, recheck {task,label}, packet {query,previous?}, business {concept?,scope?}, business_candidates {path?}, business_suggestions {}, business_history {concept,scope?}, business_diff {concept,scope,rows,threshold?,exposure_unit?}."""
+            """Read only: health {}, depth {path?}, facts {path? or node?}, scopes {task,offset?}, recheck {task,label}, packet {query,previous?}, business_cards {concept?,scope?,only_open?}, business_external {concept?}, business_probe {concept,scope,revision,rows}, business_debt_history {concept,scope}, business {concept?,scope?}, business_candidates {path?}, business_suggestions {}, business_history {concept,scope?}, business_diff {concept,scope,rows,threshold?,exposure_unit?}."""
             if operation not in ('health','depth','facts','recheck','scopes','packet','business',
-                                  'business_candidates','business_suggestions','business_history','business_diff'):
+                                  'business_candidates','business_suggestions','business_history','business_diff',
+                                  'business_cards','business_external','business_probe','business_debt_history'):
                 raise ValueError('Not in the compact profile')
             return invoke('workbench',project,operation=operation,params=params)
     server.run(transport='stdio')

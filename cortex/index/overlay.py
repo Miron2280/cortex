@@ -87,6 +87,8 @@ def live(source,p,action,params,include_new=False):
         fresh=project(db,p['name'])
         old={r['path']:r['oid'] for r in db.execute('SELECT path,oid FROM files WHERE project=?',(p['name'],))}
         apply(db,fresh,changes)
+        from cortex.business.memory import refresh
+        refresh(db,p['name'],fresh['sha'])
         header=dict(project=p['name'],sha=fresh['sha'],overlay=meta)
         if action=='quality':
             files={k:v for k,v in changes.items() if v is not None and category(k)=='code'

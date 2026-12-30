@@ -58,7 +58,7 @@ def main():
             request_args = json.loads(line)
             if isinstance(request_args,dict):
                 from cortex.business.discovery import discover
-                value=json.dumps(discover(request_args['path'],request_args['masked']),ensure_ascii=True)
+                value=json.dumps(discover(request_args['path'],request_args['masked'],signals=True),ensure_ascii=True)
             else:
                 results = analyze(*request_args)
                 value = json.dumps([asdict(it) for it in results], ensure_ascii=True)

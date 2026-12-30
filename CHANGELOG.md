@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Route dependency questions through Cortex only. Reindex once for v8. File-local JavaScript calls are candidates, not execution evidence. Older third-party caches are ignored and are not required.
+- Reindex once for v9. `business_cards` captures candidate meanings, branches and revisioned review findings, separate from approved rules. Optional local schema feeds and a bounded comparison are available without granting network access to the agent.
+- Route dependency questions through Cortex only. File-local JavaScript calls are candidates, not execution evidence. Older third-party caches are ignored and are not required.
 - `business_diff` now distinguishes entries, exits and unknown cases, with optional exposure per unique object. `business` distinguishes a missing or stale measurement from a measured zero.
 
 - [Business rules](docs/business.md): track observed formulas separately from reviewed decisions, compare scalar and grouped outcomes, and check approved sources on a clean revision. The Atlas shows conflicts without storing sample rows in the map.
