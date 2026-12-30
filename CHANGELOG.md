@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add an opt-in local workspace catalog, a read-only `lookup` operation, home-chat hints and duplicate checks before creating a Git project.
+
 - Add opt-in first registration of trusted Git folders in Hermes for Windows. The separate `cortex-enroll` plugin indexes the selected HEAD and enables follow and guidance without changing existing projects.
 
 - Reindex once for v9. `business_cards` captures candidate meanings, branches and revisioned review findings, separate from approved rules. Optional local schema feeds and a bounded comparison are available without granting network access to the agent.

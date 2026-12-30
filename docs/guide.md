@@ -95,6 +95,30 @@ Open a new chat **in** the repository, not a home chat mentioning its name. For 
 
 Put `.cortex-noindex` at a repository root before first use to opt out. `hermes plugins disable cortex-enroll` stops new registrations; it does not erase existing data. To stop following a registered project use `uv run --locked python dev.py --project NAME follow disable SHA` with its indexed SHA. If Desktop was unavailable during registration, start Desktop and run `uv run --locked python dev.py --project NAME panel enable SHA` after verifying the project and HEAD. Use `panel refresh SHA` only for an already enabled panel.
 
+### Find a workspace before starting another one
+
+This opt-in catalog is separate from Git indexing. With `cortex-enroll` installed, run the commands below from the trusted Cortex clone in the default Windows profile. The local database and `roots.json` must already exist. Upgrade the core and the plugin together without replacing your settings.
+
+```powershell
+$library = "$env:LOCALAPPDATA/hermes/plugins/cortex-enroll/library.py"
+$python = ".venv/Scripts/python.exe"
+& $python -IB -X utf8 $library refresh --sessions
+& $python -IB -X utf8 $library list
+& $python -B -X utf8 dev.py workbench lookup '{"text":"lantern"}'
+```
+
+`refresh` inventories trusted folders only. A Git root, README or supported project marker identifies a candidate. The scanner skips worktrees, excluded or redirected directories and `.cortex-noindex`. It never runs project code, initializes a folder or registers it for automatic indexing. `--sessions` is an explicit one-time local join: count direct, non-hidden sessions in this profile whose working directory, Git root or structured file/working-directory arguments point inside an existing candidate. Messages and command strings are not searched. No transcript or session ID is copied. Plain `refresh` preserves those counts without reopening history. Re-run it when folders or settings change.
+
+For names you use in conversation, optionally put `library.local.json` beside the installed `roots.json` and refresh. Keys are home-relative; metadata does not grant access. These files and the database are private. The following is an example, not a required folder:
+
+```json
+{"work/beacon":{"label":"Beacon","summary":"Route planner","aliases":["lantern","route planner"]}}
+```
+
+A direct message in the home chat can now suggest a local match. It never switches folders or grants authorization. `workbench lookup {text}` needs no `project`: it matches whole names and alias phrases, ignoring case and punctuation. It returns opaque references, not private labels or paths. Use `library.py show REF` locally to check the path and description. `resume` means verify the registered project and HEAD; `open` means verify an existing checkout before opening it; `files` means leave Git alone. For `ask`, resolve the ambiguity with the user. For `check` or `refresh`, check the original path and configuration. An absent match alone is not consent to create anything.
+
+For a genuinely new product, follow the [approved blueprint workflow](ru/greenfield.md). Only after confirmation, run `& $python -IB -X utf8 $library new KEY FINGERPRINT` with `projects` in `trees` or `direct`. This refreshes the catalog, refuses collisions and uses the existing materializer in `~/projects/KEY`. It creates a local contract, initial Git commit, snapshot, follow and guide, not a remote repository. The optional panel follows your settings. A second call cannot overwrite the first folder.
+
 ## Code map
 
 | Concern | Entry points |

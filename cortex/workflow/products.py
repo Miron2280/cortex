@@ -4,8 +4,9 @@ import re
 from cortex.agents.candidates import digest
 from cortex.index.store import clean
 from cortex.workflow.tasks import require
+from cortex.workflow import workspaces
 
-SCHEMA="""
+SCHEMA=workspaces.SCHEMA+"""
 CREATE TABLE IF NOT EXISTS product_ideas(id TEXT PRIMARY KEY, version INTEGER, state TEXT,
  body TEXT, project TEXT, updated TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS product_history(id TEXT,version INTEGER,state TEXT,body TEXT,
@@ -107,6 +108,7 @@ def propose(db,id,text):
     require(hint.get('suggested')=='product' and not hint.get('read_only') and not text.strip().endswith('?'),
             'Для создания нужна явная постановка нового продукта, а не вопрос')
     require(not db.execute('SELECT 1 FROM projects WHERE name=? COLLATE NOCASE',(id,)).fetchone(),'Имя проекта занято')
+    workspaces.unique(db,id,text)
     return save(db,id,0,dict(idea=text),'discovery')
 
 
@@ -135,7 +137,7 @@ def portfolio(db,offset=0):
                             goal=json.loads(r['body'])['idea'][:140]) for r in rows[:10]],more=len(rows)>10)
 
 
-OPERATIONS={'idea':idea,'portfolio':portfolio,'propose':propose,'refine':refine}
+OPERATIONS={'lookup':workspaces.lookup,'idea':idea,'portfolio':portfolio,'propose':propose,'refine':refine}
 
 
 def call(db,op,params):

@@ -9,6 +9,7 @@ from cortex.workflow.products import idea,save,validate
 from cortex.index.store import connect,index,project
 from cortex.workflow.tasks import task_update,require
 from cortex.workflow.flow import route
+from cortex.workflow import workspaces
 
 
 def files(body):
@@ -58,7 +59,9 @@ def blueprint(folder,name,id):
         return dict(**data,files=files(data['body']),runtime=data['body']['template'],status='contract_only')
 
 
-def materialize(folder,name,id,approval,parent):
+def materialize(folder,name,id,approval,parent,*,activate=None):
+    from cortex.workflow.products import validate_id
+    validate_id(id)
     directory=Path(parent).resolve(strict=True)
     require(directory.is_dir() and not any((d/'.git').exists() for d in [directory,*directory.parents]),
             'Нужна отдельная папка вне Git')
@@ -69,6 +72,7 @@ def materialize(folder,name,id,approval,parent):
             data=idea(db,id)
             b=data['body']
             require(data['state']=='ready' and data['fingerprint']==approval,'Подтвердите текущий план')
+            workspaces.unique(db,id,b['idea'])
             require(not target.exists() and not target.is_symlink() and not db.execute(
                 'SELECT 1 FROM projects WHERE name=? COLLATE NOCASE',(id,)).fetchone(),'Имя или каталог уже занят')
             ops=[dict(op='create',id='feature',note=b['outcome'])]
@@ -88,9 +92,13 @@ def materialize(folder,name,id,approval,parent):
                 command(root,'add','--','.')
                 command(root,'commit','-qm','test: зафиксировать первый сценарий продукта')
                 sha=command(root,'rev-parse','HEAD')
-                require(not target.exists(),'Целевой каталог уже появился')
+                require(not os.path.lexists(target),'Целевой каталог уже появился')
                 root.rename(target)
-            index(db,id,str(target),sha)
+            def initialize():
+                if activate:
+                    workspaces.unique(db,id,b['idea'])
+                    activate(db,target,id)
+            index(db,id,str(target),sha,initialize=initialize)
             with db:
                 db.execute('BEGIN IMMEDIATE')
                 info=task_update(db,project(db,id),'MVP-1',0,sha,ops)
