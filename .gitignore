@@ -25,6 +25,7 @@ artifacts/
 *.db-journal
 *.sqlite3*
 *.jsonl
+graphify-out/
 .cortex-cache/
 .cache/
 .venv-*/

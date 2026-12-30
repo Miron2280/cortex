@@ -174,6 +174,7 @@ class Lifecycle(RepoCase):
             registry.record_sample(self.db, self.p, expected_sha=self.sha, version=1, **opts)
         row = self.op("")["items"][0]
         self.assertEqual((row["measurement"], row["missing"], row["movement"]), ("partial", 1, report["movement"]))
+        self.assertEqual((row["left_index"], row["right_index"]), (0, 1))
         self.assertNotIn("case_a", str(self.op("_history", **KEY)))
         self.assertNotIn("movement", str(registry.atlas_rows(self.db, self.p)))
         self.commit_files(**{"actual.py": PLAN})

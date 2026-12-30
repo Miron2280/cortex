@@ -50,8 +50,12 @@ def classify(user_message):
     text=user_message[:3000] if isinstance(user_message,str) else ''
     graph=re.search(r'\b(?:зависим|архитект|кто (вызыва|использу)|влияни|граф\b|impact\b|dependencies\b|callers\b)',text,re.I)
     many=re.search(r'решени|истори|повтор|похож|несколько|продолж|контекст|предыдущ|regression',text,re.I)
-    words=re.findall(r'(?<![\w/\\.-])[a-zA-Z_]\w{2,55}(?![\w/\\-]|\.\w)',text)
-    names=[s for s in words if not re.search(r'(?i)secret|token|key|auth|passw|credential|\d{5}',s)]
+    # Do not forward arbitrary words from the prompt. Non-ASCII names need an explicit
+    # symbol position (call question or inline code).
+    words=re.findall(r'(?<![\w/\\.-])[a-zA-Z_]\w{1,63}(?![\w/\\-]|\.\w)',text)
+    if graph:
+        words += re.findall(r'(?i)(?:кто (?:вызывает|использует)\s+|`)([^\W\d]\w{1,63})(?![\w/\\-]|\.\w)',text)
+    names=[s for s in words if not re.search(r'(?i)secret|token|key|auth|passw|credential|парол|секрет|токен|ключ|\d{5}',s)]
     names.sort(key=lambda t:('_' not in t and not any(x.isupper()for x in t),len(t)))
     return dict(route='graph' if graph else 'packet' if many else 'git',names=list(dict.fromkeys(names))[:12])
 

@@ -271,7 +271,8 @@ def report(db, p, concept="", scope="", offset=0, only_open=False):
             item["measurement"] = ("stale" if state["stale_sample"] else "none" if not sample
                                    else "partial" if sample["missing"] else "complete")
             if "movement" in sample:
-                item["movement"] = sample["movement"]
+                item.update(movement=sample["movement"], left_index=sample["left_index"],
+                            right_index=sample["right_index"])
             items.append(item)
     return dict(
         items=items[offset : offset + 10],
