@@ -1,0 +1,5 @@
+name: cortex-enroll
+version: 1.0.0
+description: Register selected, trusted Git workspaces on the first direct Hermes turn.
+provides_hooks:
+  - pre_llm_call
