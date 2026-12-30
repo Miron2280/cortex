@@ -34,7 +34,7 @@ def shortlist(db,p,names,route):
     from cortex.index.graph import impact
     selected=[]
     for term in names:
-        found=impact(db,p,term)
+        found=impact(db,p,term,direction='incoming')
         for record in found.get('definitions',found.get('candidates',[])):
             if clean_path(record['path']):
                 selected.append(f"{record['path']}:{record['start']}")
@@ -63,19 +63,6 @@ def shared(db,p,team,thread):
     return found
 
 
-def graphify(db,p,terms):
-    if not terms or not db.execute("SELECT 1 FROM sqlite_master WHERE name='cx_graph'").fetchone():
-        return []
-    refs=[]
-    for term in terms[:4]:
-        edges=db.execute('SELECT path,line,caller,at_line FROM cx_graph WHERE project=? AND sha=? AND symbol=? '
-                         'ORDER BY path,line,caller,at_line LIMIT 5',(p['name'],p['sha'],term))
-        for path,line,caller,at in edges:
-            if clean_path(path) and clean_path(caller) and type(line) is int and type(at) is int:
-                refs.extend((f'{path}:{line}',f'{caller}:{at}'))
-    return list(dict.fromkeys(refs))[:6]
-
-
 def budget_text(db,p,cfg,route,numbers,title):
     text=f"Маршрут: {title}. Бюджет входа и выхода {numbers['used']}/{cfg['cap']}. "
     if numbers['measured']!=numbers['calls']:
@@ -95,16 +82,16 @@ def budget_text(db,p,cfg,route,numbers,title):
 def prompt(db,p,cfg,team,thread,data,numbers):
     from cortex.workflow.knowledge import related
     route=data['route']
-    terms=[n for n in data.get('names',[])[:12] if permitted(n) and re.fullmatch(r'[a-zA-Z_]\w{2,64}',n)]
+    terms=[n for n in data.get('names',[])[:12] if permitted(n) and re.fullmatch(r'[^\W\d][\w]{1,63}',n)]
     terms=[t for t in terms if db.execute('SELECT 1 FROM symbols s JOIN files f ON s.fid=f.rowid '
            'WHERE f.project=? AND s.symbol=? LIMIT 1',(p['name'],t)).fetchone()][:4]
-    refs=exact(p,terms) if route=='git' else graphify(db,p,terms) if route=='graph' else []
-    from_graph=bool(refs and route=='graph')
+    refs=exact(p,terms) if route=='git' else []
     if not refs:
         refs=shortlist(db,p,terms,route)
         if refs and route=='git':
             route='packet'
-    title={'graph':'Graphify · AST' if from_graph else 'граф связей Cortex','packet':'единая выборка Cortex','git':'точечный Git'}[route]
+    title={'graph':'граф связей Cortex (статические кандидаты, не факт исполнения)',
+           'packet':'единая выборка Cortex','git':'точечный Git'}[route]
     text=budget_text(db,p,cfg,route,numbers,title)
     if refs:
         text+='Начни с read_file по координатам: '+', '.join(refs)+'. Не ищи известный путь повторно. Проверь актуальный код перед изменением. '

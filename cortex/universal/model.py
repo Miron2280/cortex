@@ -22,3 +22,4 @@ class Analysis:
     definitions: list[tuple[str, int, int]] = field(default_factory=list)
     calls: list[tuple[str, int, int, str]] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)
+    local_calls: list[int] = field(default_factory=list)

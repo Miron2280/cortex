@@ -23,6 +23,15 @@ class GroupTests(unittest.TestCase):
         self.assertEqual((impact["compared"], impact["missing"], impact["flips"]), (1, 3, 1))
         self.assertEqual(impact["examples"][0], dict(index=0, left="95", right="75", delta="-20"))
 
+    def test_exposure_is_per_group_not_per_detail(self):
+        from cortex.business.impact import unpack
+        cases = [dict(key='g1', weight='10', inputs=dict(group=[dict(x=1), dict(x=3)])),
+                 dict(key='g2', weight='0.1', inputs=dict(group=[]))]
+        inputs, exposure = unpack(cases, 'orders')
+        result = measure('sum(x)', 'avg(x)', inputs, threshold=4, exposure=exposure)
+        weights = result['movement']['exposure']
+        self.assertEqual((weights['total'], weights['exited'], weights['unknown']), ('10.1', '10', '0.1'))
+
     def test_scalar_needs_its_own_declared_input(self):
         records = [dict(group=[dict(q=10), dict(q=4)], values=dict(target=12)), dict(group=[dict(q=9)])]
         result = measure("target", "sum(q)", records)

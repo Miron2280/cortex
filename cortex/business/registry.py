@@ -265,7 +265,15 @@ def report(db, p, concept="", scope="", offset=0, only_open=False):
             continue
         state = _evidence(db, p, body)
         if not only_open or state["status"] in BLOCKING or not body.get("decision"):
-            items.append(summary(key, use, version, state))
+            item = summary(key, use, version, state)
+            sample = state.get("impact") or {}
+            item["missing"] = sample.get("missing")
+            item["measurement"] = ("stale" if state["stale_sample"] else "none" if not sample
+                                   else "partial" if sample["missing"] else "complete")
+            if "movement" in sample:
+                item.update(movement=sample["movement"], left_index=sample["left_index"],
+                            right_index=sample["right_index"])
+            items.append(item)
     return dict(
         items=items[offset : offset + 10],
         next_offset=offset + 10 if len(items) > offset + 10 else None,
@@ -395,7 +403,8 @@ def propose(db, p, concept, scope, version, expected_sha, definition, sources, t
     return _save(db, p, key, version, "propose", body)
 
 
-def _compare(state, left, right, rows, threshold, tolerance) -> dict:
+def _compare(state, left, right, rows, threshold, tolerance, exposure_unit) -> dict:
+    from cortex.business.impact import unpack
     from cortex.business.groups import measure
 
     sources = state["sources"]
@@ -408,7 +417,9 @@ def _compare(state, left, right, rows, threshold, tolerance) -> dict:
         and 0 <= right < len(sources),
         "Choose two available source indices",
     )
-    result = measure(sources[left]["expression"], sources[right]["expression"], rows, threshold, tolerance)
+    inputs, exposure = unpack(rows, exposure_unit)
+    result = measure(sources[left]["expression"], sources[right]["expression"], inputs,
+                     threshold, tolerance, exposure=exposure)
     return dict(
         **result,
         left_index=left,
@@ -418,18 +429,18 @@ def _compare(state, left, right, rows, threshold, tolerance) -> dict:
     )
 
 
-def what_if(db, p, concept, scope, rows, left=0, right=1, threshold=None, tolerance="0"):
+def what_if(db, p, concept, scope, rows, left=0, right=1, threshold=None, tolerance="0", exposure_unit=None):
     state = details(db, p, concept, scope)
-    return _compare(state, left, right, rows, threshold, tolerance)
+    return _compare(state, left, right, rows, threshold, tolerance, exposure_unit)
 
 
 def record_sample(
-    db, p, concept, scope, version, expected_sha, rows, left=0, right=1, threshold=None, tolerance="0"
+    db, p, concept, scope, version, expected_sha, rows, left=0, right=1, threshold=None, tolerance="0", exposure_unit=None
 ):
     key, body = _read_for_write(db, p, concept, scope, version, expected_sha)
     require(body, "Propose a rule first")
     evidence = _evidence(db, p, body)
-    result = _compare(evidence, left, right, rows, threshold, tolerance)
+    result = _compare(evidence, left, right, rows, threshold, tolerance, exposure_unit)
     require(result["compared"] > 0, "No comparable rows; no evidence saved")
     if body.get("decision"):
         body.setdefault("reviewed_reference", body["observed"][body["decision"]["reference"]])
@@ -450,6 +461,8 @@ def record_sample(
             "max_abs_delta",
         )
     }
+    if "movement" in result:
+        body["sample"]["movement"] = result["movement"]
     body["sample"].update(
         threshold=str(threshold) if threshold is not None else None,
         tolerance=str(tolerance),

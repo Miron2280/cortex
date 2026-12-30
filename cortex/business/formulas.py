@@ -210,7 +210,7 @@ def _text(value):
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
-def measure(left: str, right: str, rows: list[dict], threshold=None, tolerance="0") -> dict:
+def measure(left: str, right: str, rows: list[dict], threshold=None, tolerance="0", *, exposure=None) -> dict:
     """Compare on shared rows. Delta is right minus left, indices are zero-based.
 
     Missing/null operands and division by zero exclude the row. Tolerance applies
@@ -233,10 +233,10 @@ def measure(left: str, right: str, rows: list[dict], threshold=None, tolerance="
                 outcomes.append(None)
             except DecimalException:
                 raise ValueError("Arithmetic outside formula limits") from None
-    return compare_results(outcomes, threshold, tolerance)
+    return compare_results(outcomes, threshold, tolerance, exposure)
 
 
-def compare_results(outcomes, threshold, tolerance) -> dict:
+def compare_results(outcomes, threshold, tolerance, exposure=None) -> dict:
     limit = None if threshold is None else _decimal(threshold)
     epsilon = _decimal(tolerance)
     if epsilon < 0:
@@ -271,7 +271,7 @@ def compare_results(outcomes, threshold, tolerance) -> dict:
                 different += 1
                 if len(examples) < 3:
                     examples.append(dict(index=index, left=_text(a), right=_text(b), delta=_text(delta)))
-    return dict(
+    result: dict = dict(
         total=len(outcomes),
         compared=compared,
         missing=len(outcomes) - compared,
@@ -281,3 +281,10 @@ def compare_results(outcomes, threshold, tolerance) -> dict:
         max_abs_delta=None if largest is None else _text(largest),
         examples=examples,
     )
+    if limit is not None:
+        from cortex.business.impact import movement
+
+        result['movement'] = movement(outcomes, limit, exposure)
+    elif exposure is not None:
+        raise ValueError('Specify a decision threshold for exposure')
+    return result

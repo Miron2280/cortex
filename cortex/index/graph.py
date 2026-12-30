@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS clones(fid INTEGER, symbol TEXT, line INTEGER, digest
 CREATE INDEX IF NOT EXISTS by_hash ON clones(digest);
 CREATE INDEX IF NOT EXISTS clone_file ON clones(fid);
 """
-VERSION = 7
+VERSION = 8
 
 
 def discard(db, fid):
@@ -66,6 +66,9 @@ def neighbors(db,project,definition,direction):
         if direction not in ('both',label):
             continue
         results=[dict(r) for r in rows]
+        for result in results:
+            if result['relation']=='candidate':
+                result['status']='INFERRED'
         definition[label]=results[:8]
         if len(results)>8:
             definition[label+'_more']=True

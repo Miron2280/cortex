@@ -86,10 +86,10 @@ def _reduce(node, group):
     return math._OPERATIONS[node[0]](*args)
 
 
-def measure(left, right, rows, threshold=None, tolerance="0") -> dict:
+def measure(left, right, rows, threshold=None, tolerance="0", *, exposure=None) -> dict:
     first, second = Metric(left), Metric(right)
     if not first.grouped and not second.grouped:
-        return math.measure(first.expression, second.expression, rows, threshold, tolerance)
+        return math.measure(first.expression, second.expression, rows, threshold, tolerance, exposure=exposure)
     if type(rows) is not list or not 1 <= len(rows) <= 500:
         raise ValueError("Expected 1 to 500 explicitly grouped comparisons")
     columns = set().union(*(m.inputs for m in (first, second) if m.grouped))
@@ -122,4 +122,4 @@ def measure(left, right, rows, threshold=None, tolerance="0") -> dict:
                 outcomes.append(None)
             except DecimalException:
                 raise ValueError("Arithmetic outside formula limits") from None
-    return compare_results(outcomes, threshold, tolerance)
+    return compare_results(outcomes, threshold, tolerance, exposure)

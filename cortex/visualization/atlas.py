@@ -171,7 +171,7 @@ def _business_graph(atlas,rows):
     return dict(nodes=nodes,edges=edges,limited=limited)
 
 
-def build(db,p):
+def build(db,p) -> dict:
     from cortex.business.registry import atlas_rows
     from cortex.universal.links import family
     from cortex.universal.registry import language
@@ -184,7 +184,7 @@ def build(db,p):
             'ON s.fid=f.rowid WHERE f.project=? ORDER BY f.path,s.start,s.symbol',name):
         if path in a.paths and permitted(key):
             a.define(path,key,line,stop)
-    for path,line,target,symbol,kind in db.execute('SELECT f.path,r.line,r.target,r.symbol,r.relation '
+    for path,line,target,symbol,kind,owner,first in db.execute('SELECT f.path,r.line,r.target,r.symbol,r.relation,r.owner,r.first '
             'FROM refs r JOIN files f ON f.rowid=r.fid WHERE f.project=?',name):
         if path not in a.paths:
             continue
@@ -195,7 +195,13 @@ def build(db,p):
         langs=family(language(path))
         matches={i for i in a.calls.get((target,symbol),set()) if language(a.nodes[i]['path']) in langs}
         if len(matches)==1:
-            a.link(a.owner(path,line),next(iter(matches)),kind,line)
+            # A row may contain several definitions or a module-level invocation after a definition.
+            source = (a.paths[path] if (owner, first) == ('<module>', 0)
+                      else a.ids.get(('symbol', owner, path, first)))
+            if source is None:
+                a.issues['unresolved'] += 1
+                continue
+            a.link(source,next(iter(matches)),kind,line)
         else:
             a.issues['ambiguous' if matches else 'unresolved']+=1
     # Docs отфильтрованы и сокращены для вывода. Разбор ведём в памяти по полному Git-объекту.

@@ -56,6 +56,7 @@ def allowed(path, extra=(), unknown=False):
     if (
         p.is_absolute()
         or '..' in p.parts
+        or any(part.casefold() == 'graphify-out' for part in p.parts)
         or p.as_posix() != path
         or any(x in path for x in ('\\', ':', '\ufffd'))
     ):

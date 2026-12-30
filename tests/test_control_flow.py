@@ -48,21 +48,77 @@ class Decisions(ContextCase):
 
 
 class Routing(ContextCase):
-    def test_versions(self):
-        from cortex.agents.routing import graphify
-        from cortex.integrations.graph_cache import coordinates
+    def test_native_routing_survives_reindex_without_side_cache(self):
+        from cortex.agents.routing import shortlist
+        from cortex.index.graph import impact
+        src = 'function calc(x) { return x; }\nfunction run() { return calc(2); }'
+        self.commit_files({'app.js':src,'bundle.js':src,'caller.py':'from sample import sample\nsample()'})
         p=project(self.db,'demo')
-        node=dict(_origin='ast',label='sample()',_callable=True,id='f',source_file='sample.py',source_location='L1')
-        link=dict(_origin='ast',target='f',relation='calls',confidence='EXTRACTED',
-                  source_file='test_sample.py',source_location='L1')
-        links=list(coordinates(dict(nodes=[node],edges=[link,dict(link,confidence='INFERRED')]),
-                               {'sample.py','test_sample.py'}))
-        self.assertEqual(len(links),1)
-        with self.db:
-            self.db.execute('INSERT INTO cx_graph VALUES(?,?,?,?,?,?,?)',('demo',p['sha'],*links[0]))
-        self.assertEqual(graphify(self.db,p,['sample']),['sample.py:1','test_sample.py:1'])
-        self.commit_files({'unrelated.py':'pass'})
-        self.assertFalse(graphify(self.db,project(self.db,'demo'),['sample']))
+        self.assertIn('caller.py:2',shortlist(self.db,p,['sample'],'graph'))
+        self.assertIn('candidates',impact(self.db,p,'calc'))
+        for path in ('app.js','bundle.js'):
+            definition=impact(self.db,p,'calc',path)['definitions'][0]
+            self.assertEqual([(r['path'],r['line']) for r in definition['incoming']],[(path,2)])
+            hit=impact(self.db,p,'run',path)['definitions'][0]['outgoing'][0]
+            self.assertEqual((hit['path'],hit['relation']),(path,'candidate'))
+        self.commit_files({'app.js':src.replace('calc(2)','obj.calc(2)'), 'caller.py':'pass'})
+        p=project(self.db,'demo')
+        self.assertNotIn('caller.py:2',shortlist(self.db,p,['sample'],'graph'))
+        self.assertFalse(impact(self.db,p,'calc','app.js')['definitions'][0]['incoming'])
+        self.assertEqual(impact(self.db,p,'run','app.js')['definitions'][0]['gaps'][0]['status'],'AMBIGUOUS')
+
+    def test_shadowed_calls_and_same_line_owners(self):
+        from cortex.visualization.atlas import build
+        from cortex.index.graph import impact
+        src = ('function entry(){return helper()} function helper(){return 1} helper();\n'
+               'function byArg(helper){return helper()}\n'
+               'const byArrow=helper=>helper();\n'
+               'function byLocal(){const helper=other; helper()}\n'
+               'function byVar(){if(false){var helper=other} helper()}\n'
+               'function byPattern({x: helper}){helper()}\n'
+               'try{}catch(helper){helper()}\n'
+               'function unique(){return 1} function demo(unique){unique()}\n'
+               'function run(){helper()}')
+        self.commit_files({'same.js':src, 'other.js':'function helper(){}'})
+        p=project(self.db,'demo')
+        calls=impact(self.db,p,'helper','same.js')['definitions'][0]['incoming']
+        self.assertEqual({(r['owner'],r['line']) for r in calls},{('entry',1),('<module>',1),('run',9)})
+        self.assertFalse(impact(self.db,p,'unique')['definitions'][0]['incoming'])
+        graph=build(self.db,p)
+        nodes=graph['nodes']
+        links={(nodes[i]['name'],nodes[j]['name'],line) for i,j,relation,line in graph['edges']
+               if relation=='candidate' and nodes[j]['path']=='same.js'}
+        self.assertEqual(links,{('entry','helper',1),('same.js','helper',1),('run','helper',9)})
+
+    def test_legacy_exports_never_indexed(self):
+        from cortex.universal.registry import allowed
+        for path in ('graphify-out/graph.json','docs/Graphify-out/GRAPH_REPORT.md','graphify-out/graph.html'):
+            self.assertFalse(allowed(path,unknown=True))
+        self.assertTrue(allowed('docs/graph.json'))
+
+    def test_short_and_cyrillic_names_reach_prompt(self):
+        import runpy
+        from pathlib import Path
+        from cortex.agents.routing import prompt
+        classify=runpy.run_path(str(Path(__file__).resolve().parents[1]/'extensions/dev-system/__init__.py'))['classify']
+        self.commit_files({'symbols.py':'def Расчет(): pass\ndef fn(): pass\nРасчет()\nfn()'})
+        p=project(self.db,'demo')
+        for name,line in [('Расчет',3),('fn',4)]:
+            args=classify(f'Кто вызывает {name}?')
+            self.assertEqual(args,dict(route='graph',names=[name]))
+            result=prompt(self.db,p,dict(cap=100,workers=1,task=''), 'team','thread',args,
+                          dict(used=0, measured=0, calls=0))
+            self.assertIn(f'symbols.py:{line}',result)
+        self.assertFalse(classify('Кто вызывает ПарольАдмина?')['names'])
+
+    def test_only_visible_unique_declarations_can_hint_a_local_call(self):
+        from cortex.index.graph import impact
+        self.commit_files({'a.js': 'function one(){const fn=()=>2;fn()}\nfunction two(){fn()}\n',
+                           'b.js': 'function fn() {}', 'c.js':'function fn(){}\nfunction fn(){}\nfn()'})
+        p=project(self.db,'demo')
+        definition=impact(self.db,p,'fn','a.js')['definitions'][0]
+        self.assertEqual([r['owner'] for r in definition['incoming']],['one'])
+        self.assertFalse(self.db.execute("SELECT 1 FROM refs WHERE target='c.js' AND symbol='fn'").fetchone())
 
 
 class Metrics(ContextCase):

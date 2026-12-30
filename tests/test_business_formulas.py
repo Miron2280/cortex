@@ -96,6 +96,8 @@ class FormulaTests(unittest.TestCase):
                 missing=4,
                 different=3,
                 flips=1,
+                movement=dict(threshold="0", predicate=">=", net=-1,
+                              counts=dict(below=1, entered=0, exited=1, above=1, unknown=4)),
                 sign_changes=1,
                 max_abs_delta="3.5",
                 examples=[
@@ -130,6 +132,8 @@ class FormulaTests(unittest.TestCase):
                 missing=0,
                 different=0,
                 flips=2,
+                movement=dict(threshold="0", predicate=">=", net=0,
+                              counts=dict(below=0, entered=1, exited=1, above=1, unknown=0)),
                 sign_changes=3,
                 max_abs_delta="0.01",
                 examples=[],
