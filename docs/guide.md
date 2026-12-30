@@ -62,7 +62,7 @@ The index and graph work without Hermes or a separate graph generator. The Herme
 
 The policy is off by default. Observation, guidance and guards are different modes. Guards constrain specific tool use, not the provider's final bill. To compare behavior, keep the same model, task and starting commit, repeat both modes and reject mismatched patches or failed checks. Report fresh input, output and cache reads separately; include child agents. The [pilot](../scripts/pilot.py) is an optional, environment-specific example. Running its generated agent commands can use paid quota. It is not part of the quick start or CI.
 
-### Register new repositories on first use (optional, Windows)
+### Register new repositories on first use
 
 The separate [cortex-enroll](../extensions/cortex-enroll) hook is **off by default**. It watches no folders. On a direct Desktop or CLI message it checks the session directory and its parents for an eligible Git root. It never uses a path from the prompt. After the first commit it indexes HEAD and enables `follow` and `guide` (30,000 tokens, one worker; guidance only). It does not create commits, register existing projects again or change their policies. The `dev-system` plugin handles subsequent updates on use, not on a timer.
 

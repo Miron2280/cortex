@@ -47,7 +47,7 @@
 
 ## Автоподключение новых репозиториев
 
-Необязательный плагин `cortex-enroll` для основного профиля Windows. [Установка и команды PowerShell](../guide.md#register-new-repositories-on-first-use-optional-windows). После установки `dev-system` и инициализации базы скопируйте пакет `extensions/cortex-enroll` в каталог плагинов Hermes. В установленном пакете создайте `roots.json` по [образцу](../../extensions/cortex-enroll/roots.example.json), проверьте список доверенных каталогов и только потом выполните `hermes plugins enable cortex-enroll --no-allow-tool-override`.
+Необязательный плагин `cortex-enroll` для основного профиля Windows. [Установка и команды PowerShell](../guide.md#register-new-repositories-on-first-use). После установки `dev-system` и инициализации базы скопируйте пакет `extensions/cortex-enroll` в каталог плагинов Hermes. В установленном пакете создайте `roots.json` по [образцу](../../extensions/cortex-enroll/roots.example.json), проверьте список доверенных каталогов и только потом выполните `hermes plugins enable cortex-enroll --no-allow-tool-override`.
 
 Пути задаются от домашней папки через `/`. В `trees` разрешены вложенные проекты, в `direct` — только непосредственные дочерние репозитории. `exclude` имеет приоритет. Не добавляйте чужие репозитории: проверка Git не заменяет изоляцию. `panel: true` разрешает локальную сборку карты с рабочими изменениями; в примере она выключена. Без `roots.json` автоматической регистрации нет.
 
